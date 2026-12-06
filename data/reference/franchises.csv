@@ -1,0 +1,32 @@
+franchise_id,name,conference,division,primary_color,secondary_color,abbrs
+ATL,Atlanta Hawks,East,Southeast,#C8102E,#FDB927,ATL|STL|MLH|TRI
+BOS,Boston Celtics,East,Atlantic,#007A33,#BA9653,BOS
+BRK,Brooklyn Nets,East,Atlantic,#000000,#777D84,BRK|NJN|NYN
+CHO,Charlotte Hornets,East,Southeast,#1D1160,#00788C,CHO|CHA|CHH
+CHI,Chicago Bulls,East,Central,#CE1141,#000000,CHI
+CLE,Cleveland Cavaliers,East,Central,#860038,#FDBB30,CLE
+DAL,Dallas Mavericks,West,Southwest,#00538C,#002B5E,DAL
+DEN,Denver Nuggets,West,Northwest,#0E2240,#FEC524,DEN
+DET,Detroit Pistons,East,Central,#C8102E,#1D42BA,DET|FTW
+GSW,Golden State Warriors,West,Pacific,#1D428A,#FFC72C,GSW|SFW|PHW
+HOU,Houston Rockets,West,Southwest,#CE1141,#000000,HOU|SDR
+IND,Indiana Pacers,East,Central,#002D62,#FDBB30,IND
+LAC,Los Angeles Clippers,West,Pacific,#C8102E,#1D428A,LAC|SDC|BUF
+LAL,Los Angeles Lakers,West,Pacific,#552583,#FDB927,LAL|MNL
+MEM,Memphis Grizzlies,West,Southwest,#5D76A9,#12173F,MEM|VAN
+MIA,Miami Heat,East,Southeast,#98002E,#F9A01B,MIA
+MIL,Milwaukee Bucks,East,Central,#00471B,#EEE1C6,MIL
+MIN,Minnesota Timberwolves,West,Northwest,#0C2340,#236192,MIN
+NOP,New Orleans Pelicans,West,Southwest,#0C2340,#C8102E,NOP|NOH|NOK
+NYK,New York Knicks,East,Atlantic,#006BB6,#F58426,NYK
+OKC,Oklahoma City Thunder,West,Northwest,#007AC1,#EF3B24,OKC|SEA
+ORL,Orlando Magic,East,Southeast,#0077C0,#C4CED4,ORL
+PHI,Philadelphia 76ers,East,Atlantic,#006BB6,#ED174C,PHI|SYR
+PHO,Phoenix Suns,West,Pacific,#1D1160,#E56020,PHO
+POR,Portland Trail Blazers,West,Northwest,#E03A3E,#000000,POR
+SAC,Sacramento Kings,West,Pacific,#5A2D81,#63727A,SAC|KCK|KCO|CIN|ROC
+SAS,San Antonio Spurs,West,Southwest,#000000,#C4CED4,SAS
+TOR,Toronto Raptors,East,Atlantic,#CE1141,#000000,TOR
+UTA,Utah Jazz,West,Northwest,#002B5C,#00471B,UTA|NOJ
+WAS,Washington Wizards,East,Southeast,#002B5C,#E31837,WAS|WSB|CAP|BAL|CHZ|CHP
+DEFUNCT,Defunct franchises,,,#6B6B6B,#AAAAAA,BLB|AND|CHS|DNN|INO|SHE|STB|WAT|WSC

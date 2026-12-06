@@ -1,0 +1,339 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Basketball Time Machine</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:opsz,wdth,wght@12..96,75..100,300..800&family=Alfa+Slab+One&family=Rubik+Mono+One&family=Michroma&family=Barlow+Condensed:ital,wght@0,500;0,600;0,800;1,600&family=Courier+Prime:wght@400;700&display=swap" rel="stylesheet">
+<style>
+:root{
+  --bg:#F1EFEA; --ink:#18211C; --ink-2:#55605A; --ink-3:#8D958F; --line:#D9D6CE;
+  --green:#007A33; --gold:#BA9653; --cream:#EAE1CB; --deep:#1F3B2C;
+  --e60:#E4DDCB; --e80:#EEE3CB; --e00:#DEE2E5; --e10:#F8F8F5; --e20:#DDEBE1;
+  --ui:"Bricolage Grotesque", system-ui, sans-serif;
+}
+*{box-sizing:border-box;margin:0;padding:0}
+html{background:var(--bg)}
+body{background:var(--bg);color:var(--ink);font-family:var(--ui);font-size:15px;line-height:1.4;-webkit-font-smoothing:antialiased;font-variant-numeric:tabular-nums}
+.wrap{max-width:1360px;margin:0 auto;padding:30px 40px 100px}
+.eyebrow{font-size:11.5px;font-weight:600;letter-spacing:.16em;text-transform:uppercase;color:var(--ink-2)}
+
+header{display:flex;justify-content:space-between;align-items:flex-end;gap:30px}
+header h1{font-size:64px;font-weight:800;font-stretch:78%;line-height:.92;letter-spacing:-.02em;font-variation-settings:"opsz" 96}
+header h1 span{color:var(--green)}
+header .r{text-align:right;max-width:360px}
+.leg{display:flex;gap:16px;justify-content:flex-end;margin-top:10px;font-size:12px;color:var(--ink-2)}
+.leg i{display:inline-block;width:14px;height:9px;margin-right:6px;vertical-align:0}
+.leg .o{background:var(--ink)}
+.leg .e{background:var(--green)}
+.leg .l{background:repeating-linear-gradient(135deg,var(--green) 0 2px,transparent 2px 4px);outline:1px solid var(--green);outline-offset:-1px}
+
+/* ---------- timeline (dominant) ---------- */
+.timeline{position:relative;height:540px;margin-top:26px;border-top:1.5px solid var(--ink);border-bottom:1.5px solid var(--ink)}
+.band{position:absolute;top:0;bottom:0}
+.band .bl{position:absolute;left:12px;top:12px;font-size:11px;font-weight:700;letter-spacing:.14em;text-transform:uppercase;color:var(--ink-2)}
+.band .bl b{display:block;font-size:22px;letter-spacing:-.01em;text-transform:none;color:var(--ink);font-weight:700;font-stretch:80%}
+.axis{position:absolute;left:0;right:0;bottom:44px;height:1.5px;background:var(--ink)}
+.tick{position:absolute;bottom:22px;font-size:12px;font-weight:600;transform:translateX(-50%);color:var(--ink-2)}
+.tick::before{content:"";position:absolute;left:50%;top:-12px;width:1px;height:8px;background:var(--ink)}
+.stem{position:absolute;width:1.5px;background:var(--ink);bottom:44px}
+.stem::after{content:"";position:absolute;left:-4px;bottom:-4.5px;width:9.5px;height:9.5px;border-radius:50%;background:var(--bg);border:1.5px solid var(--ink)}
+.stem.st::after{background:var(--green);border-color:var(--green)}
+.slot{position:absolute;cursor:pointer;transition:transform .2s}
+.slot:hover{transform:translateY(-6px);z-index:20!important}
+
+/* ---------- card system (em-scaled) ---------- */
+.card{width:6em;height:8.4em;position:relative;display:flex;flex-direction:column;overflow:hidden;box-shadow:0 .06em .2em rgba(24,33,28,.18)}
+.card .art{flex:1;position:relative;overflow:hidden}
+.card .ini{position:absolute;left:0;right:0;top:50%;transform:translateY(-50%);text-align:center;line-height:1}
+.card .pos{position:absolute;top:.28em;right:.32em;font-size:.36em;font-weight:700}
+.card .plate{padding:.22em .3em .26em}
+.card .nm{display:block;font-size:.42em;line-height:1.05;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.card .yr{display:block;font-size:.34em;margin-top:.15em}
+.card .corner{position:absolute;top:0;left:0;width:0;height:0;border-top:1.1em solid var(--gold);border-right:1.1em solid transparent;z-index:3;display:none}
+.slot.st .corner,.card.st .corner{display:block}
+.slot.sel .card,.card.sel{outline:.13em solid var(--ink);outline-offset:.12em}
+
+/* 1946–69 halftone duotone */
+.e60{background:var(--cream);padding:.28em;color:var(--deep)}
+.e60 .art{background-color:#B9C9B5;background-image:radial-gradient(circle,var(--deep) 32%,transparent 34%);background-size:.22em .22em;border:.04em solid var(--deep)}
+.e60 .ini{font-family:"Alfa Slab One",serif;font-size:2.4em;color:var(--cream);-webkit-text-stroke:.03em var(--deep);text-shadow:.04em .04em 0 var(--deep)}
+.e60 .pos{color:var(--cream);background:var(--deep);padding:.05em .3em}
+.e60 .plate{padding:.2em 0 0;text-align:center}
+.e60 .nm{font-family:"Alfa Slab One",serif;font-size:.4em;letter-spacing:.02em}
+.e60 .yr{font-family:"Courier Prime",monospace;font-weight:700}
+/* 1970–89 color blocking */
+.e80{background:#fff;color:var(--ink)}
+.e80 .art{background:linear-gradient(118deg,var(--green) 0 58%,var(--gold) 58% 70%,#F4EFE4 70%)}
+.e80 .ini{font-family:"Rubik Mono One",sans-serif;font-size:1.9em;color:#fff;text-align:left;padding-left:.18em;letter-spacing:-.04em}
+.e80 .pos{color:var(--ink);font-family:"Rubik Mono One";font-size:.32em}
+.e80 .plate{background:var(--ink);color:#fff}
+.e80 .nm{font-family:"Rubik Mono One",sans-serif;font-size:.34em;letter-spacing:-.01em;text-transform:uppercase}
+.e80 .yr{color:var(--gold);font-weight:700}
+/* 1990–2009 chrome stripe */
+.e00{background:#C9CED2 repeating-linear-gradient(135deg,rgba(255,255,255,.55) 0 .03em,transparent .03em .12em);color:var(--ink);padding:.22em}
+.e00 .art{background:#22282C;border-left:.22em solid var(--green)}
+.e00 .ini{font-family:"Michroma",sans-serif;font-size:1.5em;color:#E9ECEE;font-style:italic;transform:translateY(-50%) skewX(-10deg);letter-spacing:-.03em}
+.e00 .pos{color:#9FA7AD;font-family:"Michroma";font-size:.28em}
+.e00 .plate{transform:skewX(-10deg);background:#fff;margin:.18em .1em 0;padding:.16em .3em}
+.e00 .nm{font-family:"Michroma",sans-serif;font-size:.3em;text-transform:uppercase}
+.e00 .yr{font-weight:700;color:var(--green)}
+/* 2010–19 clean modern */
+.e10{background:#fff;color:var(--ink);border:.03em solid #CFD3D0}
+.e10 .art{background:#F2F4F2;margin:.22em .22em 0}
+.e10 .ini{font-family:"Barlow Condensed",sans-serif;font-weight:800;font-size:3.1em;color:transparent;-webkit-text-stroke:.025em var(--green);letter-spacing:-.04em}
+.e10 .pos{color:var(--ink-2);font-family:"Barlow Condensed";font-weight:600;font-size:.4em}
+.e10 .plate{border-top:.06em solid var(--green);margin:0 .22em;padding:.18em 0 .24em}
+.e10 .nm{font-family:"Barlow Condensed",sans-serif;font-weight:600;font-size:.5em;text-transform:uppercase;letter-spacing:.02em}
+.e10 .yr{color:var(--ink-3);font-weight:600}
+/* 2020– data */
+.e20{background:#fff;color:var(--ink)}
+.e20 .art{background:var(--green)}
+.e20 .ini{font-family:"Barlow Condensed",sans-serif;font-weight:800;font-size:3.4em;color:#fff;letter-spacing:-.05em;text-align:left;padding-left:.08em;top:auto;bottom:-.12em;transform:none}
+.e20 .pos{color:#BFE3CC;font-family:"Courier Prime",monospace;font-weight:700}
+.e20 .plate{padding:.24em .3em .3em}
+.e20 .nm{font-family:"Barlow Condensed",sans-serif;font-weight:800;font-size:.5em;text-transform:uppercase}
+.e20 .yr{font-family:"Courier Prime",monospace;color:var(--green);font-weight:700}
+
+/* ---------- lab: court + selected ---------- */
+.lab{display:grid;grid-template-columns:640px 1fr;gap:44px;margin-top:44px}
+.sh{display:flex;justify-content:space-between;align-items:baseline;margin-bottom:12px}
+.sh h2{font-size:26px;font-weight:700;font-stretch:80%;letter-spacing:-.01em}
+.floor{position:relative;width:640px;height:602px;border:1.5px solid var(--ink);overflow:hidden;
+  background-color:#C9A06A;
+  background-image:
+    repeating-linear-gradient(0deg,rgba(90,55,20,.18) 0 1px,transparent 1px 10px),
+    conic-gradient(#D2AA74 0 25%,#BF915B 0 50%,#D2AA74 0 75%,#BF915B 0);
+  background-size:40px 40px,80px 80px}
+.floor::after{content:"";position:absolute;inset:0;background-image:repeating-linear-gradient(90deg,rgba(90,55,20,.14) 0 1px,transparent 1px 10px);background-size:80px 80px;-webkit-mask:conic-gradient(#000 0 25%,transparent 0 50%,#000 0 75%,transparent 0);mask:conic-gradient(#000 0 25%,transparent 0 50%,#000 0 75%,transparent 0);-webkit-mask-size:80px 80px;mask-size:80px 80px;pointer-events:none}
+.floor svg{position:absolute;inset:0;width:100%;height:100%;z-index:1}
+.floor .slot{z-index:2;transform:translate(-50%,-50%)}
+.floor .slot:hover{transform:translate(-50%,calc(-50% - 6px))}
+.bench{margin-top:16px;display:flex;flex-wrap:wrap;gap:8px 18px;align-items:center}
+.bench .lbl{font-size:11.5px;font-weight:700;letter-spacing:.14em;text-transform:uppercase;color:var(--ink-2);margin-right:4px}
+.chip{display:inline-flex;align-items:center;gap:7px;cursor:pointer;font-size:14px;font-weight:600;padding:3px 0;border-bottom:1.5px solid transparent}
+.chip:hover,.chip.sel{border-bottom-color:var(--ink)}
+.chip i{width:10px;height:14px;display:inline-block;border:1px solid rgba(0,0,0,.25)}
+.chip span{color:var(--ink-3);font-weight:500}
+
+.feature{display:grid;grid-template-columns:auto 1fr;gap:26px;align-items:start}
+.flip{font-size:38px}
+.back{background:#E6DCC4;border:1.5px solid #B9AA88;padding:18px 20px 16px;min-height:370px;font-family:"Courier Prime",monospace;color:#2B2A24;box-shadow:0 2px 8px rgba(24,33,28,.15)}
+.back .bt{display:flex;justify-content:space-between;align-items:baseline;border-bottom:2px solid #2B2A24;padding-bottom:6px}
+.back .bt b{font-family:var(--ui);font-weight:800;font-stretch:80%;font-size:26px;letter-spacing:-.01em}
+.back .bio{font-size:13px;margin:6px 0 10px;color:#5B5646}
+.back .lab2{display:flex;align-items:center;gap:7px;font-size:11px;font-weight:700;letter-spacing:.12em;text-transform:uppercase;margin:12px 0 5px}
+.back .lab2 i{width:12px;height:8px;display:inline-block}
+.back table{width:100%;border-collapse:collapse;font-family:"Barlow Condensed",sans-serif}
+.back th{font-family:"Courier Prime",monospace;font-size:10.5px;text-align:right;font-weight:700;padding:3px 0;border-bottom:1px solid #B9AA88}
+.back td{text-align:right;padding:3px 0 7px;font-weight:600;font-size:19px}
+.back .yrcell{text-align:left}
+.ab{display:grid;grid-template-columns:96px 1fr 28px;gap:10px;align-items:center;padding:2.5px 0;font-size:12.5px}
+.ab .bar{height:9px;background:rgba(43,42,36,.12);position:relative}
+.ab .bar i{position:absolute;inset:0 auto 0 0;background:var(--green)}
+.ab.low .bar i{background:repeating-linear-gradient(135deg,var(--green) 0 2px,transparent 2px 4.5px);outline:1px solid var(--green);outline-offset:-1px}
+.ab.low{color:#7C7563}
+.ab .v{text-align:right;font-weight:700}
+.ab.low .v::after{content:"?";color:#B0452C}
+.back .tags{margin-top:10px;font-size:12px;color:#5B5646}
+
+/* ---------- team profile ---------- */
+.profile{margin-top:48px;display:grid;grid-template-columns:repeat(5,1fr) 1.3fr;border-top:1.5px solid var(--ink);border-bottom:1.5px solid var(--ink)}
+.profile>div{padding:16px 22px 18px;border-left:1px solid var(--line)}
+.profile>div:first-child{border-left:0;padding-left:0}
+.pv{font-family:"Barlow Condensed",sans-serif;font-weight:800;font-size:54px;line-height:1;letter-spacing:-.02em}
+.pv small{font-size:16px;font-weight:600;color:var(--ink-3);margin-left:4px;letter-spacing:0}
+.pbar{height:6px;background:var(--line);margin-top:8px;position:relative}
+.pbar i{position:absolute;inset:0 auto 0 0;background:var(--green)}
+.mix{display:flex;height:22px;margin-top:10px;border:1px solid var(--ink)}
+.mix div{display:flex;align-items:center;justify-content:center;font-size:11px;font-weight:700;border-left:1px solid var(--ink)}
+.mix div:first-child{border-left:0}
+
+/* ---------- LeBron ---------- */
+.ptm{margin-top:96px}
+.ptm .sh h2{font-size:40px;font-weight:800;font-stretch:78%}
+.ptm-row{position:relative;display:grid;grid-template-columns:repeat(4,1fr);gap:28px;padding-top:10px}
+.ptm-col{display:flex;flex-direction:column;align-items:center}
+.ptm-col .card{font-size:36px}
+.ptm-meta{width:216px;margin-top:16px}
+.ptm-meta .t{display:flex;justify-content:space-between;align-items:baseline;border-bottom:1.5px solid var(--ink);padding-bottom:4px}
+.ptm-meta .t b{font-size:17px;font-weight:700}
+.ptm-meta .t span{font-size:12px;color:var(--ink-2);font-weight:600;letter-spacing:.08em}
+.ptm-meta .s{display:grid;grid-template-columns:repeat(4,1fr);margin-top:6px}
+.ptm-meta .s div{text-align:center}
+.ptm-meta .s i{display:block;font-style:normal;font-size:10px;color:var(--ink-3);font-weight:700;letter-spacing:.08em}
+.ptm-meta .s b{font-family:"Barlow Condensed",sans-serif;font-size:24px;font-weight:600}
+.ptm-meta .s .ovr b{color:var(--green)}
+.ptm-line{position:relative;height:56px;margin-top:30px;border-top:1.5px solid var(--ink)}
+.ptm-line .yrm{position:absolute;top:-7px;z-index:2;transform:translateX(-50%);text-align:center;font-size:12px;font-weight:700}
+.ptm-line .yrm::before{content:"";display:block;width:10px;height:10px;border-radius:50%;background:var(--ink);margin:0 auto 6px}
+.ptm-line .seg{position:absolute;top:-4px;height:7px}
+.note{font-size:12.5px;color:var(--ink-3);margin-top:6px}
+@media (max-width:1100px){.lab,.feature{grid-template-columns:1fr}.ptm-row{grid-template-columns:repeat(2,1fr)}.profile{grid-template-columns:repeat(2,1fr)}}
+</style>
+</head>
+<body>
+<div class="wrap">
+  <header>
+    <div>
+      <div class="eyebrow">Basketball Time Machine · Roster Lab · Challenge: Franchise Royalty</div>
+      <h1>All-Time <span>Boston Celtics</span></h1>
+    </div>
+    <div class="r">
+      <div class="eyebrow">12 player-seasons · one per player</div>
+      <div class="leg"><span><i class="o"></i>Observed</span><span><i class="e"></i>Estimated</span><span><i class="l"></i>Low confidence</span></div>
+    </div>
+  </header>
+
+  <section class="timeline" id="timeline"></section>
+
+  <section class="lab">
+    <div>
+      <div class="sh"><h2>Starting five on the parquet</h2><span class="eyebrow">Gold corner = starter</span></div>
+      <div class="floor" id="floor"></div>
+      <div class="bench" id="bench"></div>
+    </div>
+    <div>
+      <div class="sh"><h2>Pulled from the binder</h2><span class="eyebrow" id="feat-era"></span></div>
+      <div class="feature" id="feature"></div>
+    </div>
+  </section>
+
+  <section class="profile" id="profile"></section>
+
+  <section class="ptm">
+    <div class="sh"><h2>Player Time Machine — LeBron James</h2><span class="eyebrow">Same player · four seasons · three franchises · four card eras</span></div>
+    <div class="ptm-row" id="ptm"></div>
+    <div class="ptm-line" id="ptmline"></div>
+    <p class="note">Card treatment follows the season’s era. Ratings are era-relative (0–99): each card is graded against its own league.</p>
+  </section>
+</div>
+
+<script>
+const DATA = {"celtics":[{"id":"birdla01:1986:BOS","name":"Larry Bird","season":1986,"teamName":"Boston Celtics","team":"BOS","age":29.0,"pos":"SF","ht":81.0,"g":82.0,"mpg":38.0,"ppg":25.8,"rpg":9.8,"apg":6.8,"spg":2.0,"bpg":0.6,"fgp":0.496,"fg3p":0.423,"ftp":0.896,"tsp":0.58,"rts":0.0393,"per":25.6,"bpm":8.7,"ws48":0.244,"allStar":true,"allNba":"1st","mvp":true,"ring":true,"A":{"sco":78,"sho":90,"pla":71,"reb":69,"def":79,"rim":58,"ath":62,"imp":95,"off":86,"ovr":93,"grt":92},"C":{"sco":1.0,"sho":0.68,"pla":1.0,"reb":1.0,"def":1.0,"rim":1.0,"ath":0.4,"imp":1.0,"off":1.0},"tags":[]},{"id":"garneke01:2008:BOS","name":"Kevin Garnett","season":2008,"teamName":"Boston Celtics","team":"BOS","age":31.0,"pos":"PF","ht":83.0,"g":71.0,"mpg":32.8,"ppg":18.8,"rpg":9.2,"apg":3.4,"spg":1.4,"bpg":1.3,"fgp":0.539,"fg3p":0.0,"ftp":0.801,"tsp":0.588,"rts":0.0475,"per":25.3,"bpm":8.2,"ws48":0.265,"allStar":true,"allNba":"1st","mvp":false,"ring":true,"A":{"sco":74,"sho":55,"pla":64,"reb":74,"def":97,"rim":70,"ath":70,"imp":88,"off":76,"ovr":85,"grt":84},"C":{"sco":1.0,"sho":1.0,"pla":1.0,"reb":1.0,"def":1.0,"rim":1.0,"ath":0.4,"imp":1.0,"off":1.0},"tags":["Stopper"]},{"id":"thomais02:2017:BOS","name":"Isaiah Thomas","season":2017,"teamName":"Boston Celtics","team":"BOS","age":27.0,"pos":"PG","ht":69.0,"g":76.0,"mpg":33.8,"ppg":28.9,"rpg":2.7,"apg":5.9,"spg":0.9,"bpg":0.2,"fgp":0.463,"fg3p":0.379,"ftp":0.909,"tsp":0.625,"rts":0.0732,"per":26.5,"bpm":6.7,"ws48":0.234,"allStar":true,"allNba":"2nd","mvp":false,"ring":false,"A":{"sco":90,"sho":81,"pla":76,"reb":49,"def":50,"rim":51,"ath":59,"imp":84,"off":90,"ovr":85,"grt":78},"C":{"sco":1.0,"sho":1.0,"pla":1.0,"reb":1.0,"def":1.0,"rim":1.0,"ath":0.4,"imp":1.0,"off":1.0},"tags":["Volume scorer","Movement shooter"]},{"id":"parisro01:1981:BOS","name":"Robert Parish","season":1981,"teamName":"Boston Celtics","team":"BOS","age":27.0,"pos":"C","ht":85.0,"g":82.0,"mpg":28.0,"ppg":18.9,"rpg":9.5,"apg":1.8,"spg":1.0,"bpg":2.6,"fgp":0.545,"fg3p":0.0,"ftp":0.71,"tsp":0.579,"rts":0.0448,"per":25.2,"bpm":5.4,"ws48":0.228,"allStar":true,"allNba":null,"mvp":false,"ring":true,"A":{"sco":77,"sho":61,"pla":54,"reb":78,"def":81,"rim":90,"ath":79,"imp":85,"off":74,"ovr":83,"grt":75},"C":{"sco":1.0,"sho":0.65,"pla":1.0,"reb":1.0,"def":1.0,"rim":1.0,"ath":0.4,"imp":1.0,"off":1.0},"tags":["Rim protector"]},{"id":"irvinky01:2018:BOS","name":"Kyrie Irving","season":2018,"teamName":"Boston Celtics","team":"BOS","age":25.0,"pos":"PG","ht":74.0,"g":60.0,"mpg":32.2,"ppg":24.4,"rpg":3.8,"apg":5.1,"spg":1.1,"bpg":0.3,"fgp":0.491,"fg3p":0.408,"ftp":0.889,"tsp":0.61,"rts":0.0539,"per":25.0,"bpm":7.3,"ws48":0.222,"allStar":true,"allNba":null,"mvp":false,"ring":false,"A":{"sco":83,"sho":77,"pla":73,"reb":53,"def":66,"rim":53,"ath":55,"imp":83,"off":84,"ovr":83,"grt":74},"C":{"sco":1.0,"sho":1.0,"pla":1.0,"reb":1.0,"def":1.0,"rim":1.0,"ath":0.4,"imp":1.0,"off":1.0},"tags":["Volume scorer"]},{"id":"mchalke01:1987:BOS","name":"Kevin McHale","season":1987,"teamName":"Boston Celtics","team":"BOS","age":29.0,"pos":"PF","ht":82.0,"g":77.0,"mpg":39.7,"ppg":26.1,"rpg":9.9,"apg":2.6,"spg":0.5,"bpg":2.2,"fgp":0.604,"fg3p":0.0,"ftp":0.836,"tsp":0.655,"rts":0.1172,"per":24.0,"bpm":5.1,"ws48":0.232,"allStar":true,"allNba":"1st","mvp":false,"ring":false,"A":{"sco":80,"sho":75,"pla":55,"reb":68,"def":68,"rim":74,"ath":66,"imp":84,"off":80,"ovr":82,"grt":80},"C":{"sco":1.0,"sho":0.71,"pla":1.0,"reb":1.0,"def":1.0,"rim":1.0,"ath":0.4,"imp":1.0,"off":1.0},"tags":[]},{"id":"macaued01:1953:BOS","name":"Ed Macauley","season":1953,"teamName":"Boston Celtics","team":"BOS","age":24.0,"pos":"C","ht":80.0,"g":69.0,"mpg":42.1,"ppg":20.3,"rpg":9.1,"apg":4.1,"spg":null,"bpg":null,"fgp":0.452,"fg3p":null,"ftp":0.75,"tsp":0.543,"rts":0.0982,"per":24.2,"bpm":null,"ws48":0.239,"allStar":true,"allNba":"1st","mvp":false,"ring":false,"A":{"sco":83,"sho":78,"pla":64,"reb":63,"def":57,"rim":null,"ath":71,"imp":82,"off":82,"ovr":81,"grt":77},"C":{"sco":0.75,"sho":0.5,"pla":0.55,"reb":0.5,"def":0.45,"rim":0,"ath":0.2,"imp":0.7,"off":0.6},"tags":["Volume scorer","Interior scorer"]},{"id":"piercpa01:2002:BOS","name":"Paul Pierce","season":2002,"teamName":"Boston Celtics","team":"BOS","age":24.0,"pos":"SG","ht":79.0,"g":82.0,"mpg":40.3,"ppg":26.1,"rpg":6.9,"apg":3.2,"spg":1.9,"bpg":1.0,"fgp":0.442,"fg3p":0.404,"ftp":0.809,"tsp":0.57,"rts":0.0499,"per":22.3,"bpm":5.9,"ws48":0.187,"allStar":true,"allNba":"3rd","mvp":false,"ring":false,"A":{"sco":82,"sho":79,"pla":60,"reb":59,"def":74,"rim":62,"ath":64,"imp":80,"off":78,"ovr":81,"grt":75},"C":{"sco":1.0,"sho":0.96,"pla":1.0,"reb":1.0,"def":1.0,"rim":1.0,"ath":0.4,"imp":1.0,"off":1.0},"tags":["Volume scorer","Movement shooter"]},{"id":"tatumja01:2023:BOS","name":"Jayson Tatum","season":2023,"teamName":"Boston Celtics","team":"BOS","age":24.0,"pos":"SF","ht":80.0,"g":74.0,"mpg":36.9,"ppg":30.1,"rpg":8.8,"apg":4.6,"spg":1.1,"bpg":0.7,"fgp":0.466,"fg3p":0.35,"ftp":0.854,"tsp":0.607,"rts":0.026,"per":23.7,"bpm":5.5,"ws48":0.185,"allStar":true,"allNba":"1st","mvp":false,"ring":false,"A":{"sco":81,"sho":70,"pla":65,"reb":67,"def":68,"rim":60,"ath":63,"imp":78,"off":77,"ovr":80,"grt":78},"C":{"sco":1.0,"sho":1.0,"pla":1.0,"reb":1.0,"def":1.0,"rim":1.0,"ath":0.4,"imp":1.0,"off":1.0},"tags":[]},{"id":"jonessa01:1966:BOS","name":"Sam Jones","season":1966,"teamName":"Boston Celtics","team":"BOS","age":32.0,"pos":"SG","ht":76.0,"g":67.0,"mpg":32.2,"ppg":23.5,"rpg":5.2,"apg":3.2,"spg":null,"bpg":null,"fgp":0.469,"fg3p":null,"ftp":0.799,"tsp":0.521,"rts":0.0338,"per":21.7,"bpm":null,"ws48":0.222,"allStar":true,"allNba":"2nd","mvp":false,"ring":true,"A":{"sco":78,"sho":70,"pla":62,"reb":54,"def":65,"rim":null,"ath":52,"imp":79,"off":74,"ovr":78,"grt":75},"C":{"sco":0.75,"sho":0.5,"pla":0.9,"reb":0.5,"def":0.45,"rim":0,"ath":0.2,"imp":0.7,"off":0.6},"tags":[]},{"id":"russebi01:1965:BOS","name":"Bill Russell","season":1965,"teamName":"Boston Celtics","team":"BOS","age":30.0,"pos":"C","ht":82.0,"g":78.0,"mpg":44.4,"ppg":14.1,"rpg":24.1,"apg":5.3,"spg":null,"bpg":null,"fgp":0.438,"fg3p":null,"ftp":0.573,"tsp":0.472,"rts":-0.007,"per":19.5,"bpm":null,"ws48":0.233,"allStar":true,"allNba":"1st","mvp":true,"ring":true,"A":{"sco":51,"sho":49,"pla":66,"reb":86,"def":99,"rim":null,"ath":82,"imp":77,"off":57,"ovr":77,"grt":79},"C":{"sco":0.75,"sho":0.5,"pla":0.9,"reb":0.5,"def":0.45,"rim":0,"ath":0.2,"imp":0.7,"off":0.6},"tags":["Glass cleaner","Stopper"]},{"id":"howelba01:1967:BOS","name":"Bailey Howell","season":1967,"teamName":"Boston Celtics","team":"BOS","age":30.0,"pos":"PF","ht":79.0,"g":81.0,"mpg":30.9,"ppg":20.0,"rpg":8.4,"apg":1.3,"spg":null,"bpg":null,"fgp":0.512,"fg3p":null,"ftp":0.741,"tsp":0.559,"rts":0.0663,"per":19.5,"bpm":null,"ws48":0.226,"allStar":true,"allNba":null,"mvp":false,"ring":false,"A":{"sco":77,"sho":72,"pla":51,"reb":63,"def":68,"rim":null,"ath":63,"imp":79,"off":70,"ovr":77,"grt":70},"C":{"sco":0.75,"sho":0.5,"pla":0.9,"reb":0.5,"def":0.45,"rim":0,"ath":0.2,"imp":0.7,"off":0.6},"tags":[]}],"lebron":[{"id":"jamesle01:2004:CLE","name":"LeBron James","season":2004,"teamName":"Cleveland Cavaliers","team":"CLE","age":19.0,"pos":"SG","ht":81.0,"g":79.0,"mpg":39.5,"ppg":20.9,"rpg":5.5,"apg":5.9,"spg":1.6,"bpg":0.7,"fgp":0.417,"fg3p":0.29,"ftp":0.754,"tsp":0.488,"rts":-0.0279,"per":18.3,"bpm":1.7,"ws48":0.078,"allStar":false,"allNba":null,"mvp":false,"ring":false,"A":{"sco":71,"sho":55,"pla":72,"reb":55,"def":57,"rim":59,"ath":59,"imp":63,"off":69,"ovr":67,"grt":62},"C":{"sco":1.0,"sho":0.97,"pla":1.0,"reb":1.0,"def":1.0,"rim":1.0,"ath":0.4,"imp":1.0,"off":1.0},"tags":[]},{"id":"jamesle01:2013:MIA","name":"LeBron James","season":2013,"teamName":"Miami Heat","team":"MIA","age":28.0,"pos":"PF","ht":81.0,"g":76.0,"mpg":37.9,"ppg":26.8,"rpg":8.0,"apg":7.3,"spg":1.7,"bpg":0.9,"fgp":0.565,"fg3p":0.406,"ftp":0.753,"tsp":0.64,"rts":0.1055,"per":31.6,"bpm":11.7,"ws48":0.322,"allStar":true,"allNba":"1st","mvp":true,"ring":true,"A":{"sco":89,"sho":74,"pla":79,"reb":65,"def":81,"rim":61,"ath":67,"imp":99,"off":96,"ovr":99,"grt":96},"C":{"sco":1.0,"sho":1.0,"pla":1.0,"reb":1.0,"def":1.0,"rim":1.0,"ath":0.4,"imp":1.0,"off":1.0},"tags":["Volume scorer","Playmaking big"]},{"id":"jamesle01:2016:CLE","name":"LeBron James","season":2016,"teamName":"Cleveland Cavaliers","team":"CLE","age":31.0,"pos":"SF","ht":81.0,"g":76.0,"mpg":35.6,"ppg":25.3,"rpg":7.4,"apg":6.8,"spg":1.4,"bpg":0.6,"fgp":0.52,"fg3p":0.309,"ftp":0.731,"tsp":0.588,"rts":0.0472,"per":27.5,"bpm":9.0,"ws48":0.242,"allStar":true,"allNba":"1st","mvp":false,"ring":true,"A":{"sco":84,"sho":60,"pla":79,"reb":64,"def":73,"rim":59,"ath":64,"imp":89,"off":89,"ovr":90,"grt":87},"C":{"sco":1.0,"sho":1.0,"pla":1.0,"reb":1.0,"def":1.0,"rim":1.0,"ath":0.4,"imp":1.0,"off":1.0},"tags":["Volume scorer"]},{"id":"jamesle01:2020:LAL","name":"LeBron James","season":2020,"teamName":"Los Angeles Lakers","team":"LAL","age":35.0,"pos":"PG","ht":81.0,"g":67.0,"mpg":34.6,"ppg":25.3,"rpg":7.8,"apg":10.2,"spg":1.2,"bpg":0.5,"fgp":0.493,"fg3p":0.348,"ftp":0.693,"tsp":0.577,"rts":0.0123,"per":25.5,"bpm":8.4,"ws48":0.204,"allStar":true,"allNba":"1st","mvp":false,"ring":true,"A":{"sco":78,"sho":60,"pla":94,"reb":65,"def":70,"rim":57,"ath":59,"imp":84,"off":87,"ovr":85,"grt":85},"C":{"sco":1.0,"sho":1.0,"pla":1.0,"reb":1.0,"def":1.0,"rim":1.0,"ath":0.4,"imp":1.0,"off":1.0},"tags":["Floor general"]}],"legend":{"sco":"Scoring","sho":"Shooting","pla":"Playmaking","reb":"Rebounding","def":"Defense","rim":"Rim protection","ath":"Athleticism (estimated, low confidence)","imp":"Impact","off":"Offensive impact","ovr":"Overall","grt":"Historical greatness"}};
+const byId = Object.fromEntries(DATA.celtics.map(p=>[p.id,p]));
+const STARTERS = [
+  {id:"thomais02:2017:BOS", x:50, y:80},
+  {id:"piercpa01:2002:BOS", x:84, y:56},
+  {id:"birdla01:1986:BOS",  x:16, y:56},
+  {id:"garneke01:2008:BOS", x:70, y:22},
+  {id:"russebi01:1965:BOS", x:30, y:22},
+];
+const sIds = new Set(STARTERS.map(s=>s.id));
+const LANE = {1953:1,1965:0,1966:1,1967:2,1981:0,1986:1,1987:2,2002:0,2008:1,2017:0,2018:1,2023:2};
+const ERAS = [
+  {k:"e60",from:1946,to:1969,name:"Halftone",sub:"1946–69"},
+  {k:"e80",from:1970,to:1989,name:"Color Block",sub:"1970–89"},
+  {k:"e00",from:1990,to:2009,name:"Chrome Stripe",sub:"1990–2009"},
+  {k:"e10",from:2010,to:2019,name:"Clean",sub:"2010–19"},
+  {k:"e20",from:2020,to:2030,name:"Data",sub:"2020–"},
+];
+const SW = {e60:"#9FB39A",e80:"#BA9653",e00:"#22282C",e10:"#FFFFFF",e20:"#007A33"};
+const eraOf = y => ERAS.find(e=>y>=e.from&&y<=e.to);
+const TEAM = {BOS:"Boston",CLE:"Cleveland",MIA:"Miami",LAL:"Los Angeles"};
+const S = p => `${p.season-1}–${String(p.season).slice(2)}`;
+const f1 = v => v==null?"—":v.toFixed(1);
+const pct = v => v==null?"—":v.toFixed(3).replace(/^0/,"");
+const sgn = v => v==null?"—":(v>0?"+":"")+v.toFixed(1);
+const ini = p => p.name.split(" ").map(w=>w[0]).join("");
+const sel = {id:"birdla01:1986:BOS"};
+
+const card = (p, extra="") => `<div class="card ${eraOf(p.season).k} ${extra}"><span class="corner"></span>
+  <div class="art"><span class="ini">${ini(p)}</span><span class="pos">${p.pos}</span></div>
+  <div class="plate"><span class="nm">${p.name}</span><span class="yr">${S(p)} · ${p.team}</span></div></div>`;
+
+function timeline(){
+  const el = document.getElementById("timeline"); const W = el.clientWidth;
+  const Y0=1950, Y1=2027, pad=50; const X = y => pad + (y-Y0)/(Y1-Y0)*(W-2*pad);
+  let h="";
+  for(const e of ERAS){
+    const a = Math.max(0, e.from<=Y0?0:X(e.from-0.5)), b = e.to>=Y1?W:X(e.to+0.5);
+    h+=`<div class="band" style="left:${a}px;width:${b-a}px;background:var(--${e.k})"><div class="bl">${e.sub}<b>${e.name}</b></div></div>`;
+  }
+  h+=`<div class="axis"></div>`;
+  for(let y=1950;y<=2020;y+=10) h+=`<div class="tick" style="left:${X(y)}px">${y}</div>`;
+  const CW=114, CH=160, laneTop=[70,188,306];
+  for(const p of [...DATA.celtics].sort((a,b)=>LANE[a.season]-LANE[b.season])){
+    const x = X(p.season-0.5), lane=LANE[p.season], top=laneTop[lane];
+    const st = sIds.has(p.id);
+    h+=`<div class="stem${st?" st":""}" style="left:${x-0.75}px;top:${top+CH-4}px"></div>`;
+    h+=`<div class="slot${st?" st":""}${p.id===sel.id?" sel":""}" data-id="${p.id}" style="left:${x-CW/2}px;top:${top}px;font-size:19px;z-index:${p.id===sel.id?30:5+lane}">${card(p)}</div>`;
+  }
+  el.innerHTML=h;
+  el.querySelectorAll(".slot").forEach(s=>s.onclick=()=>select(s.dataset.id));
+}
+
+function floor(){
+  let s=`<svg viewBox="0 0 500 470" preserveAspectRatio="none">
+    <g fill="none" stroke="#fff" stroke-width="2.2" opacity=".95">
+    <rect x="170" y="0" width="160" height="190" fill="#007A33" fill-opacity=".88"/>
+    <path d="M190 190 A60 60 0 0 0 310 190"/><path d="M190 190 A60 60 0 0 1 310 190" stroke-dasharray="6 6"/>
+    <path d="M30 0 L30 140 A237.5 237.5 0 0 0 470 140 L470 0"/>
+    <line x1="220" y1="40" x2="280" y2="40" stroke-width="3"/><circle cx="250" cy="52.5" r="7.5" stroke="#E36B2C"/>
+    <path d="M210 52.5 A40 40 0 0 0 290 52.5"/>
+    <path d="M190 470 A60 60 0 0 1 310 470" fill="#007A33" fill-opacity=".88"/>
+    </g></svg>`;
+  for(const st of STARTERS){const p=byId[st.id];
+    s+=`<div class="slot st${p.id===sel.id?" sel":""}" data-id="${p.id}" style="left:${st.x}%;top:${st.y}%;font-size:14px">${card(p)}</div>`;}
+  const el=document.getElementById("floor"); el.innerHTML=s;
+  el.querySelectorAll(".slot").forEach(x=>x.onclick=()=>select(x.dataset.id));
+  const b=DATA.celtics.filter(p=>!sIds.has(p.id)).sort((a,c)=>c.A.ovr-a.A.ovr);
+  document.getElementById("bench").innerHTML=`<span class="lbl">Bench</span>`+b.map(p=>`<span class="chip${p.id===sel.id?" sel":""}" data-id="${p.id}"><i style="background:${SW[eraOf(p.season).k]}"></i>${p.name} <span>${String(p.season-1).slice(2)}–${String(p.season).slice(2)}</span></span>`).join("");
+  document.querySelectorAll(".chip").forEach(c=>c.onclick=()=>select(c.dataset.id));
+}
+
+function feature(){
+  const p=byId[sel.id]; const e=eraOf(p.season);
+  document.getElementById("feat-era").textContent=`${e.name} era card · ${e.sub}`;
+  const keys=[["sco","Scoring"],["sho","Shooting"],["pla","Playmaking"],["reb","Rebounding"],["def","Defense"],["rim","Rim prot."],["ath","Athleticism"]];
+  const rows=keys.map(([k,l])=>{const v=p.A[k],c=p.C[k];
+    if(v==null) return `<div class="ab low"><span>${l}</span><span class="bar"></span><span class="v" style="color:#7C7563">—</span></div>`.replace('class="v"','class="v na"');
+    const low=c<0.7; return `<div class="ab${low?" low":""}" title="confidence ${c}"><span>${l}</span><span class="bar"><i style="width:${v}%"></i></span><span class="v">${v}</span></div>`;}).join("");
+  const hon=[]; if(p.mvp)hon.push("MVP"); if(p.allNba)hon.push(`All-NBA ${p.allNba}`); else if(p.allStar)hon.push("All-Star"); if(p.ring)hon.push("Champion");
+  document.getElementById("feature").innerHTML=`
+    <div class="flip">${card(p, (sIds.has(p.id)?"st ":""))}</div>
+    <div class="back">
+      <div class="bt"><b>${p.name}</b><span>OVR ${p.A.ovr}</span></div>
+      <div class="bio">${S(p)} · ${TEAM[p.team]} · ${p.pos} · Age ${p.age} · ${Math.floor(p.ht/12)}'${p.ht%12}"${hon.length?`<br>${hon.join(" · ")}`:""}</div>
+      <div class="lab2"><i style="background:#2B2A24"></i>Observed · per game</div>
+      <table><tr><th>G</th><th>PTS</th><th>REB</th><th>AST</th><th>STL</th><th>BLK</th><th>MIN</th></tr>
+      <tr><td>${p.g}</td><td>${f1(p.ppg)}</td><td>${f1(p.rpg)}</td><td>${f1(p.apg)}</td><td>${f1(p.spg)}</td><td>${f1(p.bpg)}</td><td>${f1(p.mpg)}</td></tr>
+      <tr><th>FG%</th><th>3P%</th><th>FT%</th><th>TS%</th><th>PER</th><th>BPM</th><th>WS/48</th></tr>
+      <tr><td>${pct(p.fgp)}</td><td>${pct(p.fg3p)}</td><td>${pct(p.ftp)}</td><td>${pct(p.tsp)}</td><td>${f1(p.per)}</td><td>${sgn(p.bpm)}</td><td>${pct(p.ws48)}</td></tr></table>
+      <div class="lab2"><i style="background:var(--green)"></i>Estimated · 0–99 vs. its era <span style="margin-left:auto;font-weight:400;letter-spacing:0;text-transform:none">hatched = low confidence</span></div>
+      ${rows}
+      ${p.tags.length?`<div class="tags">Style (est.): ${p.tags.join(" · ")}</div>`:""}
+    </div>`;
+}
+
+function profile(){
+  const ks=[["sco","Scoring"],["sho","Shooting"],["pla","Playmaking"],["reb","Rebounding"],["def","Defense"]];
+  let h="";
+  for(const [k,l] of ks){const v=DATA.celtics.reduce((a,p)=>a+p.A[k],0)/12;
+    h+=`<div><div class="eyebrow">${l}</div><div class="pv">${v.toFixed(1)}<small>est.</small></div><div class="pbar"><i style="width:${v}%"></i></div></div>`;}
+  const counts=ERAS.map(e=>({e,n:DATA.celtics.filter(p=>eraOf(p.season)===e).length})).filter(x=>x.n);
+  h+=`<div><div class="eyebrow">Team profile · era mix</div><div class="mix">${counts.map(c=>`<div style="flex:${c.n};background:${SW[c.e.k]};color:${["e00","e20","e80"].includes(c.e.k)?"#fff":"inherit"}">${c.n}</div>`).join("")}</div>
+     <div class="note">${counts.map(c=>`${c.e.name} ${c.n}`).join(" · ")}<br>Ratings are roster means of estimates.</div></div>`;
+  document.getElementById("profile").innerHTML=h;
+}
+
+function ptm(){
+  const L=DATA.lebron;
+  document.getElementById("ptm").innerHTML=L.map(p=>`<div class="ptm-col">${card(p)}
+    <div class="ptm-meta"><div class="t"><b>${S(p)}</b><span>${TEAM[p.team].toUpperCase()}</span></div>
+    <div class="s"><div><i>PPG</i><b>${f1(p.ppg)}</b></div><div><i>RPG</i><b>${f1(p.rpg)}</b></div><div><i>APG</i><b>${f1(p.apg)}</b></div><div class="ovr"><i>OVR·EST</i><b>${p.A.ovr}</b></div></div></div></div>`).join("");
+  const el=document.getElementById("ptmline"); const W=el.clientWidth; const a=2003,b=2026; const X=y=>(y-a)/(b-a)*W;
+  let h="";
+  const stints=[[2003,2010,"CLEVELAND","#8D958F"],[2010,2014,"MIAMI","#55605A"],[2014,2018,"CLEVELAND","#8D958F"],[2018,2026,"LOS ANGELES","#55605A"]];
+  for(const [s,e,t,c] of stints) h+=`<div class="seg" style="left:${X(s)+2}px;width:${X(e)-X(s)-4}px;background:${c}"></div><div style="position:absolute;top:34px;left:${X(s)+2}px;font-size:10.5px;font-weight:700;letter-spacing:.1em;color:var(--ink-3)">${t}</div>`;
+  for(const p of L) h+=`<div class="yrm" style="left:${X(p.season-0.5)}px">${S(p)}</div>`;
+  el.innerHTML=h;
+}
+function select(id){sel.id=id;timeline();floor();feature();}
+timeline();floor();feature();profile();ptm();
+addEventListener("resize",()=>{timeline();ptm();});
+</script>
+</body>
+</html>

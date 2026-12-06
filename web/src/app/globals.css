@@ -1,0 +1,55 @@
+@import "tailwindcss";
+
+/* Basketball Almanac — editorial, archival, light. */
+:root {
+  --paper: #f3eee3;
+  --sheet: #fbf8f1;
+  --ink: #17150f;
+  --ink-2: #3b372e;
+  --muted: #6e675a;
+  --rule: #d4cbb8;
+  --rule-strong: #17150f;
+  --accent: #a6331f;      /* almanac red: used sparingly for emphasis + edges */
+  --accent-2: #1f4e79;    /* archive blue: second side in comparisons */
+  --wood: #e9dcbd;
+  --wood-line: #b49a6a;
+  --ok: #2f6b3a;
+  --bad: #a6331f;
+}
+
+@theme inline {
+  --color-paper: var(--paper);
+  --color-sheet: var(--sheet);
+  --color-ink: var(--ink);
+  --color-ink-2: var(--ink-2);
+  --color-muted: var(--muted);
+  --color-rule: var(--rule);
+  --color-accent: var(--accent);
+  --color-accent-2: var(--accent-2);
+  --color-wood: var(--wood);
+  --color-ok: var(--ok);
+  --color-bad: var(--bad);
+  --font-serif: var(--font-newsreader), Georgia, serif;
+  --font-cond: var(--font-barlow), "Arial Narrow", sans-serif;
+  --font-mono: var(--font-plex-mono), ui-monospace, monospace;
+}
+
+html { background: var(--paper); color: var(--ink); }
+body { font-family: var(--font-serif); font-feature-settings: "onum" 1; }
+
+.num { font-family: var(--font-mono); font-variant-numeric: tabular-nums lining-nums; font-feature-settings: "tnum" 1, "lnum" 1; }
+.label { font-family: var(--font-cond); text-transform: uppercase; letter-spacing: 0.08em; font-weight: 600; font-size: 0.72rem; }
+.kicker { font-family: var(--font-cond); text-transform: uppercase; letter-spacing: 0.14em; font-weight: 700; font-size: 0.7rem; color: var(--accent); }
+.display { font-family: var(--font-serif); font-weight: 600; letter-spacing: -0.02em; line-height: 0.95; }
+.rule-t { border-top: 1px solid var(--rule); }
+.rule-b { border-bottom: 1px solid var(--rule); }
+.rule-heavy { border-top: 3px double var(--rule-strong); }
+.hatch { background-image: repeating-linear-gradient(135deg, currentColor 0 1px, transparent 1px 4px); }
+.prov-observed::before, .prov-estimated::before, .prov-calculated::before {
+  font-family: var(--font-cond); font-size: 0.6rem; letter-spacing: 0.1em; text-transform: uppercase; margin-right: 0.4rem;
+}
+::selection { background: #e7c9a1; }
+button { cursor: pointer; }
+button:disabled { cursor: not-allowed; opacity: 0.45; }
+:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+@media (prefers-reduced-motion: reduce) { * { transition: none !important; animation: none !important; } }
