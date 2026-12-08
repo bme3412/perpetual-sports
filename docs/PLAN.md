@@ -117,6 +117,58 @@ The working app currently uses an **Almanac-derived identity**: Newsreader, Barl
 | **6 — Simulation** | A possession-level engine behind `SimulationEngine`, backtested on real head-to-head results before any probability is shown | `sim_validation = 'backtested'` |
 
 **Known limitations of the slice:**
-- `universe.json` is 7.8 MB raw (about 1.6 MB gzipped) and loads on the client. Phase 2 moves it to the server.
-- Conference and division use current alignment.
+- `universe.json` is 8.5 MB raw and loads, hydrates and generates on the main thread. Moving it to a Web Worker (or the server, phase 2) is still open.
+- Main-thread cost was measured at about 72 ms parse, 84 ms hydrate and 50–250 ms per generation. That is too little to justify making every page async through a worker; revisit if the universe grows.
+- The attribute model (attr-v3) is not yet validated against award voting or plus-minus. Playoff stats, nationality, birthplace, handedness and injuries are absent from the source mirror, so the four pending challenges need a new data source.
 - Athleticism is a low-confidence proxy and is labeled that way.
+
+### Audit, 2026-12-06
+
+Fixed:
+- **Data**
+  - Season awards of traded players are no longer copied onto every stint. The source has no team for them, so they appear as "split season" awards and are left out of `grt` and the defense bonus.
+  - Added the 2025–26 champion (NYK). The build now fails if any completed season has no champion.
+  - A three-point percentage with no attempts is no longer filled in, and confidence now reflects attempt reliability and minutes played.
+  - Conference and division come from `data/reference/alignment.csv`, as aligned each season.
+  - Each defunct franchise has its own id.
+  - BAA seasons count in career facts.
+  - `undrafted` is `null` when the source can't prove it.
+  - Retirement requires 2+ absent seasons, or 1 at age 34+.
+- **Engine**
+  - The pool reserves depth for every roster rule, with widening retries.
+  - Group search is bounded and pruned, and two group rules can intersect.
+  - Colleges are multi-valued.
+  - `onePerDecade` has a single meaning.
+  - `diagnose()` explains infeasible rule sets.
+  - Missing attributes score at the population mean.
+  - Specialists, Sixth Men, Twin Towers and Generational Five now encode their stated criteria.
+- **UI**
+  - A failed data load shows an error with a retry.
+  - Rosters encode into share links, and Compare carries unsaved edits.
+  - The Lab asks before discarding manual edits.
+  - Duplicate players are blocked.
+  - Keyboard "Move to", a depth chart by position, an infeasibility panel, responsive layouts, and data-source labels in the Arena, Tournament and Lab profile.
+  - Tournaments accept saved rosters through an explicit `Adjudicator` interface.
+- **Phase 2 groundwork (later the same day):**
+  - `data/export/` now has one CSV per schema table, and the challenge library exports too.
+  - `db/load.sh` loads all 18 tables into Postgres 15 with every foreign key enforced; verified on a throwaway database.
+  - The schema fixes the draft-pick primary key and adds `player_measurement`, `roster_constraint` and `roster_slot.player_id`, which blocks duplicate players.
+- **Normalization attr-v2:**
+  - Counting stats are adjusted for team pace.
+  - Small samples shrink toward a fringe-rotation prior.
+  - The era-biased All-Defense/DPOY defense bonus is removed.
+  - A `/methodology` page documents all of it, and every Obs./Calc./Est. label links to it.
+- **Tests:** `scripts/smoke.ts` now checks every challenge at every size, compose cases, franchise award integrity and challenge semantics.
+- **Normalization attr-v3 (2026-12-07):**
+  - Historical greatness leans on contemporaneous recognition (0.55 × box-score impact + 1.4 × recognition). Recognition is MVP share relative to the season's top vote-getter, plus All-NBA and All-Star. An MVP win adds a bonus, and a title adds more when the player was a star that season.
+  - Before this change, pre-1974 defensive greats sank (Russell 1964–65 rated below Isaiah Thomas 2016–17), because the box score of that era has no steals, blocks or BPM.
+  - `scripts/smoke.ts` adds credibility anchors: Russell, Bird and Cousy start for Boston; Kareem, Magic and Shaq for the Lakers; Jordan for Chicago; Wilt for Philadelphia.
+  - Cards in the Lab and on Discover now show the objective score the roster is ranked by (e.g. GRT), not always OVR.
+- **Journey fixes (2026-12-07):** tournament picks persist across navigation and refresh, a `/shelf` page lists saved rosters (open, compare, delete), and the Lab has a challenge switcher.
+- **The All-Time League (2026-12-07):** the landing strategy. A perpetual simulated league of the 30 franchises' all-time rosters, with four game days per real day and seasons of 82 games plus a best-of-seven playoff (about four weeks).
+  - **Engine:** `lib/sim.ts` (`possession-v0`) plays out each possession over the attributes. The era (the home team's rule set) sets pace, three-point share and skill emphasis. It is registered as a `SimulationEngine` with `validation: "unvalidated"`.
+  - **League logic:** `lib/league.ts` builds the schedule with a circle-method round robin (exactly 82 games and 41 at home), then playoffs, standings, leaders and headlines. Everything is seeded and deterministic, with no backend.
+  - **Rosters:** `scripts/export-league.ts` writes `league.json`. The smoke test checks it's current, that the schedule is valid, that the playoffs crown exactly one champion, and that results are deterministic.
+  - **Calibration:** `scripts/sim-calibrate.ts` checks the plausibility bands. All pass, with one known gap: overtime is about 3% against the NBA's 6%.
+  - **UI:** the home page leads with the league. There's a new `/league` page (scores, standings, bracket, leaders, champions, team pages, box scores), a best-of-seven in the Arena, and "Simulate the rest" in the Tournament Room.
+  - **Open:** every visit replays all completed seasons (about 0.15 s each), which stays quick for months. A Web Worker or a cached season summary is the fix once history grows. The league epoch is 2026-12-01, so it launched mid-season.

@@ -6,11 +6,12 @@
 //   5. explanation   why each pick, and the best alternatives          explain()
 //
 // Deterministic: no randomness; every sort breaks ties by stint id, so the same
-// inputs always produce the same roster. Alternatives come from explicit exclusions.
+// inputs always produce the same roster. Alternative rosters come from explicit player exclusions;
+// per-pick alternatives come from explain().
 
 import type { AttrKey, Position, Stint, Universe } from "./types";
 import { ATTR_LABEL, POSITIONS } from "./types";
-import { type RuleSet, eligible, groupKey, matches, rosterCompliance, type Compliance } from "./rules";
+import { type RuleSet, type RosterRule, describe, describeRoster, eligible, groupKeys, matches, rosterCompliance, type Compliance } from "./rules";
 import { decadeOf } from "./types";
 
 // ---------------------------------------------------------------- objectives
@@ -21,26 +22,33 @@ export type ObjectiveId =
 export interface Objective {
   id: ObjectiveId;
   label: string;
+  short: string; // card label for this objective's score, e.g. GRT
   weights: Partial<Record<AttrKey, number>>;
   fitWeight: number; // how much lineup compatibility counts relative to individual value
 }
 
+const GROUP_SOFT_CAP = 120; // groups evaluated once a feasible roster exists
+const GROUP_HARD_CAP = 600; // groups evaluated while still searching for one
+
 export const OBJECTIVES: Record<ObjectiveId, Objective> = {
-  overall: { id: "overall", label: "Overall talent", weights: { ovr: 1 }, fitWeight: 1 },
-  offense: { id: "offense", label: "Offensive efficiency", weights: { off: 0.5, sco: 0.25, sho: 0.15, pla: 0.1 }, fitWeight: 1 },
-  defense: { id: "defense", label: "Defensive ability", weights: { def: 0.7, rim: 0.15, reb: 0.15 }, fitWeight: 0.8 },
-  shooting: { id: "shooting", label: "Shooting", weights: { sho: 0.85, off: 0.15 }, fitWeight: 0.5 },
-  rebounding: { id: "rebounding", label: "Rebounding", weights: { reb: 0.85, imp: 0.15 }, fitWeight: 0.5 },
-  playmaking: { id: "playmaking", label: "Playmaking", weights: { pla: 0.8, off: 0.2 }, fitWeight: 0.5 },
-  athleticism: { id: "athleticism", label: "Athleticism (estimated)", weights: { ath: 0.8, ovr: 0.2 }, fitWeight: 0.5 },
-  balance: { id: "balance", label: "Positional balance", weights: { ovr: 1 }, fitWeight: 2 },
-  compatibility: { id: "compatibility", label: "Team compatibility", weights: { ovr: 1 }, fitWeight: 2.5 },
-  greatness: { id: "greatness", label: "Historical greatness", weights: { grt: 1 }, fitWeight: 0.6 },
-  modern: { id: "modern", label: "Shooting + switchable defense", weights: { sho: 0.4, def: 0.4, ovr: 0.2 }, fitWeight: 1 },
-  oldschool: { id: "oldschool", label: "Interior scoring + physical defense", weights: { sco: 0.3, reb: 0.3, def: 0.25, rim: 0.15 }, fitWeight: 1 },
+  overall: { id: "overall", label: "Overall talent", short: "OVR", weights: { ovr: 1 }, fitWeight: 1 },
+  offense: { id: "offense", label: "Offensive efficiency", short: "OFF", weights: { off: 0.5, sco: 0.25, sho: 0.15, pla: 0.1 }, fitWeight: 1 },
+  defense: { id: "defense", label: "Defensive ability", short: "DEF", weights: { def: 0.7, rim: 0.15, reb: 0.15 }, fitWeight: 0.8 },
+  shooting: { id: "shooting", label: "Shooting", short: "SHO", weights: { sho: 0.85, off: 0.15 }, fitWeight: 0.5 },
+  rebounding: { id: "rebounding", label: "Rebounding", short: "REB", weights: { reb: 0.85, imp: 0.15 }, fitWeight: 0.5 },
+  playmaking: { id: "playmaking", label: "Playmaking", short: "PLA", weights: { pla: 0.8, off: 0.2 }, fitWeight: 0.5 },
+  athleticism: { id: "athleticism", label: "Athleticism (estimated)", short: "ATH", weights: { ath: 0.8, ovr: 0.2 }, fitWeight: 0.5 },
+  balance: { id: "balance", label: "Positional balance", short: "OVR", weights: { ovr: 1 }, fitWeight: 2 },
+  compatibility: { id: "compatibility", label: "Team compatibility", short: "OVR", weights: { ovr: 1 }, fitWeight: 2.5 },
+  greatness: { id: "greatness", label: "Historical greatness", short: "GRT", weights: { grt: 1 }, fitWeight: 0.6 },
+  modern: { id: "modern", label: "Shooting + switchable defense", short: "MOD", weights: { sho: 0.4, def: 0.4, ovr: 0.2 }, fitWeight: 1 },
+  oldschool: { id: "oldschool", label: "Interior scoring + physical defense", short: "OLD", weights: { sco: 0.3, reb: 0.3, def: 0.25, rim: 0.15 }, fitWeight: 1 },
 };
 
-const NULL_ATTR = 50; // a missing estimate counts as below average, never as average-or-better
+// A missing estimate (e.g. rim protection before blocks were tracked in 1973-74) counts as the season's
+// population mean, so pre-1974 players are neither rewarded nor punished for data that was never recorded.
+// The UI shows the missing input and its zero confidence separately.
+const NULL_ATTR = 60;
 
 export function scoreStint(s: Stint, obj: Objective, rules: RuleSet, U: Universe): number {
   let acc = 0;
@@ -155,12 +163,16 @@ interface Ctx {
   rules: RuleSet;
   size: number;
   U: Universe;
+  /** "sum" adds up unmet quotas (safe); "max" takes the largest (lets one pick satisfy several quotas) */
+  lookahead: "sum" | "max";
 }
 
-/** Hard-constraint feasibility of adding `c` to a partial roster with `slotsLeftAfter` slots remaining. */
-function canAdd(roster: Stint[], c: Stint, slotsLeftAfter: number, { rules, U }: Ctx): boolean {
+/** Hard-constraint feasibility of adding `c` to a partial roster with `slotsLeftAfter` slots remaining.
+ *  sameGroup is enforced upstream: in group mode the candidate set is already one group. */
+function canAdd(roster: Stint[], c: Stint, slotsLeftAfter: number, { rules, U, lookahead }: Ctx): boolean {
   const next = [...roster, c];
-  let unmet = 0;
+  const unmet: number[] = [];
+  let startersUnmet = 0;
   for (const r of rules.roster) {
     switch (r.kind) {
       case "uniquePlayer":
@@ -172,49 +184,74 @@ function canAdd(roster: Stint[], c: Stint, slotsLeftAfter: number, { rules, U }:
       case "maxWith":
         if (next.filter((s) => matches(r.rule, s, U)).length > r.n) return false;
         break;
-      case "sameGroup": {
-        const k = groupKey(c, r.by);
-        if (k == null || (roster.length && groupKey(roster[0], r.by) !== k)) return false;
-        break;
-      }
       case "minWith":
-        unmet += Math.max(0, r.n - next.filter((s) => matches(r.rule, s, U)).length);
+        if (r.scope === "starters") {
+          const have = next.slice(0, 5).filter((s) => matches(r.rule, s, U)).length;
+          startersUnmet = Math.max(startersUnmet, r.n - have);
+        } else {
+          unmet.push(Math.max(0, r.n - next.filter((s) => matches(r.rule, s, U)).length));
+        }
         break;
-      case "onePerDecade": {
-        if (!r.decades.includes(decadeOf(c.season))) return false;
-        if (roster.some((s) => decadeOf(s.season) === decadeOf(c.season))) return false;
+      case "onePerDecade":
+        unmet.push(r.decades.filter((d) => !next.some((s) => decadeOf(s.season) === d)).length);
         break;
-      }
       case "minDecades":
-        unmet += Math.max(0, r.n - new Set(next.map((s) => decadeOf(s.season))).size);
+        unmet.push(Math.max(0, r.n - new Set(next.map((s) => decadeOf(s.season))).size));
+        break;
+      case "sameGroup":
         break;
     }
   }
-  return unmet <= slotsLeftAfter;
+  if (startersUnmet > Math.max(0, 5 - next.length)) return false;
+  const need = lookahead === "sum" ? unmet.reduce((t, v) => t + v, 0) : Math.max(0, ...unmet);
+  return need <= slotsLeftAfter;
 }
 
 const byScore = (scores: Map<string, number>) => (x: Stint, y: Stint) =>
   (scores.get(y.id) ?? 0) - (scores.get(x.id) ?? 0) || (x.id < y.id ? -1 : 1);
 
-function buildPool(cands: Stint[], scores: Map<string, number>, ctx: Ctx): Stint[] {
+/** Depth reserved per roster rule, so a truncated pool can still satisfy every hard constraint. */
+function reserveKeys(s: Stint, rules: RosterRule[], U: Universe): [string, number][] {
+  const keys: [string, number][] = [];
+  rules.forEach((r, i) => {
+    switch (r.kind) {
+      case "minWith":
+        if (matches(r.rule, s, U)) keys.push([`mw${i}`, 30]);
+        break;
+      case "maxWith": // enough non-matching depth to fill the rest of the roster
+        if (!matches(r.rule, s, U)) keys.push([`xw${i}`, 60]);
+        break;
+      case "onePerDecade":
+        if (r.decades.includes(decadeOf(s.season))) keys.push([`od${i}:${decadeOf(s.season)}`, 20]);
+        break;
+      case "minDecades":
+        keys.push([`md:${decadeOf(s.season)}`, 12]);
+        break;
+      case "maxPerFranchise":
+        keys.push([`fr:${s.fr}`, Math.max(4, r.n * 2)]);
+        break;
+    }
+  });
+  return keys;
+}
+
+function buildPool(cands: Stint[], scores: Map<string, number>, ctx: Ctx, cap: number, perPlayerMax: number): Stint[] {
   const sorted = [...cands].sort(byScore(scores));
   const perPlayer = new Map<string, number>();
   const unique = ctx.rules.roster.some((r) => r.kind === "uniquePlayer");
   const pool: Stint[] = [];
-  const quotaRules = ctx.rules.roster.filter((r) => r.kind === "minWith" || r.kind === "onePerDecade");
-  const quotaCounts = new Map<number, number>();
+  const counts = new Map<string, number>();
   for (const s of sorted) {
     const n = perPlayer.get(s.pid) ?? 0;
-    if (unique && n >= 3) continue; // a player's three best seasons are enough to search over
-    let take = pool.length < 220;
-    // guarantee depth for every quota so hard constraints stay satisfiable
-    quotaRules.forEach((r, i) => {
-      const hit = r.kind === "minWith" ? matches(r.rule, s, ctx.U) : r.decades.includes(decadeOf(s.season));
-      if (hit && (quotaCounts.get(i) ?? 0) < 30) {
-        quotaCounts.set(i, (quotaCounts.get(i) ?? 0) + 1);
+    if (unique && n >= perPlayerMax) continue; // a player's best few seasons are enough to search over
+    let take = pool.length < cap;
+    for (const [k, depth] of reserveKeys(s, ctx.rules.roster, ctx.U)) {
+      const c = counts.get(k) ?? 0;
+      if (c < depth) {
+        counts.set(k, c + 1);
         take = true;
       }
-    });
+    }
     if (take) {
       pool.push(s);
       perPlayer.set(s.pid, n + 1);
@@ -244,8 +281,9 @@ function constructFromPool(pool: Stint[], scores: Map<string, number>, obj: Obje
     if (!best) break;
     roster.push(best);
   }
-  // local search: single swaps (pool -> roster) and starter/bench exchanges, first-improvement, bounded
-  const swapPool = pool.slice(0, 140);
+  if (roster.length < ctx.size) return roster;
+  // local search: single swaps (pool -> roster) and starter/bench exchanges, first-improvement, bounded.
+  // Every accepted move keeps the roster fully compliant.
   for (let pass = 0; pass < 4; pass++) {
     let improved = false;
     let cur = rosterValue(roster, scores, obj);
@@ -254,13 +292,13 @@ function constructFromPool(pool: Stint[], scores: Map<string, number>, obj: Obje
         const t = [...roster];
         [t[i], t[j]] = [t[j], t[i]];
         const v = rosterValue(t, scores, obj);
-        if (v > cur + 1e-6) {
+        if (v > cur + 1e-6 && rosterValid(t, ctx)) {
           roster.splice(0, roster.length, ...t);
           cur = v;
           improved = true;
         }
       }
-      for (const c of swapPool) {
+      for (const c of pool) {
         if (roster.some((s) => s.id === c.id)) continue;
         const t = [...roster];
         t[i] = c;
@@ -274,10 +312,25 @@ function constructFromPool(pool: Stint[], scores: Map<string, number>, obj: Obje
     }
     if (!improved) break;
   }
-  // keep starters in court order and bench sorted by value for a stable presentation
+  // starters in court order, bench by value (descending order maximizes the weighted bench sum)
   const starters = assignSlots(roster.slice(0, 5)).slots.filter(Boolean) as Stint[];
   const bench = roster.slice(5).sort(byScore(scores));
   return [...starters, ...bench];
+}
+
+/** Try progressively wider searches until a compliant roster is found. */
+function solve(cands: Stint[], scores: Map<string, number>, obj: Objective, ctx: Ctx): Stint[] {
+  const attempts: [number, number, Ctx["lookahead"]][] = [[220, 3, "sum"], [220, 3, "max"], [900, 2, "sum"]];
+  let best: Stint[] = [];
+  for (const [cap, per, lookahead] of attempts) {
+    const c2 = { ...ctx, lookahead };
+    const pool = buildPool(cands, scores, c2, cap, per);
+    const r = constructFromPool(pool, scores, obj, c2);
+    if (r.length === ctx.size && rosterValid(r, c2)) return r;
+    if (r.length > best.length) best = r;
+    if (pool.length >= cands.length && lookahead === "max") break; // nothing wider to try
+  }
+  return best;
 }
 
 export interface GenerateInput {
@@ -285,6 +338,12 @@ export interface GenerateInput {
   objective: ObjectiveId;
   size: number;
   exclude?: Set<string>; // player ids to leave out (alternative rosters)
+}
+
+export interface Diagnosis {
+  /** unique players remaining after each candidate rule is applied in turn */
+  funnel: { label: string; players: number }[];
+  issues: string[];
 }
 
 export interface GenerateResult {
@@ -295,55 +354,152 @@ export interface GenerateResult {
   candidates: Stint[];
   group?: string;
   feasible: boolean;
+  diagnosis?: Diagnosis;
 }
 
+const uniquePlayers = (ss: Stint[]) => new Set(ss.map((s) => s.pid)).size;
+const MAX_FIT_BONUS = 8; // largest positive total lineupFit() can return (creation 2 + spacing 4 + interior 2)
+
 export function generate(input: GenerateInput, U: Universe): GenerateResult {
-  const ctx: Ctx = { rules: input.rules, size: input.size, U };
+  const ctx: Ctx = { rules: input.rules, size: input.size, U, lookahead: "sum" };
   const obj = OBJECTIVES[input.objective];
   // stage 1
   const candidates = U.stints.filter((s) => eligible(s, input.rules.candidate, U) && !input.exclude?.has(s.pid));
   // stage 2
   const scores = new Map(candidates.map((s) => [s.id, scoreStint(s, obj, input.rules, U)]));
   // stage 3
-  const same = input.rules.roster.find((r) => r.kind === "sameGroup");
+  const sameRules = input.rules.roster.filter((r): r is Extract<RosterRule, { kind: "sameGroup" }> => r.kind === "sameGroup");
   let roster: Stint[] = [];
   let group: string | undefined;
-  if (same && same.kind === "sameGroup") {
-    // evaluate the strongest groups (by their top-N individual scores) and keep the best roster
+  if (sameRules.length) {
+    // A group is one value per sameGroup rule (e.g. draft class 2012 × Kentucky). Groups are tried in order
+    // of an upper bound on their roster value; the search stops once no remaining group can beat the best.
     const groups = new Map<string, Stint[]>();
     for (const s of candidates) {
-      const k = groupKey(s, same.by);
-      if (k) groups.set(k, [...(groups.get(k) ?? []), s]);
+      let keys = [""];
+      for (const r of sameRules) keys = keys.flatMap((k) => groupKeys(s, r.by).map((g) => (k ? `${k} · ${g}` : g)));
+      for (const k of keys) groups.set(k, [...(groups.get(k) ?? []), s]);
     }
+    // Without a uniquePlayer rule a roster may hold several seasons of one player, so the bound must count stints.
+    const onePerPlayer = input.rules.roster.some((r) => r.kind === "uniquePlayer");
     const ranked = [...groups.entries()]
       .map(([k, ss]) => {
         const best = new Map<string, number>();
-        ss.forEach((s) => best.set(s.pid, Math.max(best.get(s.pid) ?? 0, scores.get(s.id)!)));
+        ss.forEach((s) => {
+          const key = onePerPlayer ? s.pid : s.id;
+          best.set(key, Math.max(best.get(key) ?? -Infinity, scores.get(s.id)!));
+        });
+        // upper bound on rosterValue (before fit): the best five at full weight, the next best at bench
+        // weights (sorted pairing maximizes the weighted sum, so no roster from this group can exceed it)
         const top = [...best.values()].sort((x, y) => y - x).slice(0, input.size);
-        return { k, ss, est: top.length < input.size ? -Infinity : top.reduce((t, v) => t + v, 0) };
+        const bound = top.reduce((t, v, j) => t + v * (j < 5 ? 1 : BENCH_WEIGHTS[j - 5] ?? 0.1), 0);
+        return { k, ss, bound: top.length < input.size ? -Infinity : bound };
       })
-      .filter((g) => g.est > -Infinity)
-      .sort((x, y) => y.est - x.est || (x.k < y.k ? -1 : 1))
-      .slice(0, 6);
+      .filter((g) => g.bound > -Infinity)
+      .sort((x, y) => y.bound - x.bound || (x.k < y.k ? -1 : 1));
     let bestV = -Infinity;
-    for (const g of ranked) {
-      const r = constructFromPool(buildPool(g.ss, scores, ctx), scores, obj, ctx);
-      const v = r.length === input.size ? rosterValue(r, scores, obj) : -Infinity;
+    let partial: Stint[] = [];
+    // Work budget counted in groups, never wall-clock time, so the result is identical on every machine.
+    // Keep searching past the soft cap until something feasible turns up (up to the hard cap).
+    for (const [i, g] of ranked.entries()) {
+      if (g.bound + obj.fitWeight * MAX_FIT_BONUS < bestV) break;
+      if ((i >= GROUP_SOFT_CAP && bestV > -Infinity) || i >= GROUP_HARD_CAP) break;
+      const r = solve(g.ss, scores, obj, ctx);
+      const ok = r.length === input.size && rosterValid(r, ctx);
+      if (!ok) {
+        if (r.length > partial.length) partial = r;
+        continue;
+      }
+      const v = rosterValue(r, scores, obj);
       if (v > bestV) {
         bestV = v;
         roster = r;
         group = g.k;
       }
     }
+    if (!roster.length) roster = partial;
   } else {
-    roster = constructFromPool(buildPool(candidates, scores, ctx), scores, obj, ctx);
+    roster = solve(candidates, scores, obj, ctx);
   }
-  const eligiblePlayers = new Set(candidates.map((s) => s.pid)).size;
+  const feasible = roster.length === input.size && rosterValid(roster, ctx);
   return {
     roster, scores, candidates, group,
-    eligibleCount: candidates.length, eligiblePlayers,
-    feasible: roster.length === input.size && rosterValid(roster, ctx),
+    eligibleCount: candidates.length, eligiblePlayers: uniquePlayers(candidates),
+    feasible,
+    diagnosis: feasible ? undefined : diagnose(input, U, candidates),
   };
+}
+
+/** Why a rule set cannot be satisfied: an eligibility funnel plus specific, checkable conflicts. */
+export function diagnose(input: GenerateInput, U: Universe, candidates?: Stint[]): Diagnosis {
+  const { rules, size } = input;
+  const issues: string[] = [];
+  const funnel: Diagnosis["funnel"] = [{ label: "All player-seasons", players: uniquePlayers(U.stints) }];
+  let cur = U.stints.filter((s) => !input.exclude?.has(s.pid));
+  for (const r of rules.candidate) {
+    cur = cur.filter((s) => matches(r, s, U));
+    funnel.push({ label: describe(r, U), players: uniquePlayers(cur) });
+  }
+  const cands = candidates ?? cur;
+  const nPlayers = uniquePlayers(cands);
+  // pairwise contradictions between candidate rules
+  const alone = rules.candidate.map((r) => U.stints.filter((s) => matches(r, s, U)));
+  for (let i = 0; i < rules.candidate.length; i++)
+    for (let j = i + 1; j < rules.candidate.length; j++) {
+      if (!alone[i].length || !alone[j].length) continue;
+      if (!alone[i].some((s) => matches(rules.candidate[j], s, U)))
+        issues.push(`"${describe(rules.candidate[i], U)}" and "${describe(rules.candidate[j], U)}" exclude each other.`);
+    }
+  rules.candidate.forEach((r, i) => {
+    if (!alone[i].length) issues.push(`No player-season in the data matches "${describe(r, U)}".`);
+  });
+  if (nPlayers < size) issues.push(`Only ${nPlayers} player${nPlayers === 1 ? "" : "s"} meet every eligibility rule; the roster needs ${size}.`);
+  for (const r of rules.roster) {
+    const label = describeRoster(r, U);
+    switch (r.kind) {
+      case "minWith": {
+        const n = uniquePlayers(cands.filter((s) => matches(r.rule, s, U)));
+        if (n < r.n) issues.push(`"${label}": only ${n} eligible.`);
+        break;
+      }
+      case "maxWith": {
+        const others = uniquePlayers(cands.filter((s) => !matches(r.rule, s, U)));
+        if (others + r.n < size) issues.push(`"${label}": only ${others} eligible players fall outside it, so ${size} cannot be reached.`);
+        break;
+      }
+      case "onePerDecade": {
+        const missing = r.decades.filter((d) => !cands.some((s) => decadeOf(s.season) === d));
+        if (missing.length) issues.push(`"${label}": no eligible player-season from the ${missing.map((d) => `${d}s`).join(", ")}.`);
+        if (r.decades.length > size) issues.push(`"${label}" needs ${r.decades.length} players but the roster has ${size}.`);
+        break;
+      }
+      case "minDecades": {
+        const d = new Set(cands.map((s) => decadeOf(s.season))).size;
+        if (d < r.n) issues.push(`"${label}": eligible players span only ${d} decades.`);
+        if (r.n > size) issues.push(`"${label}" needs ${r.n} players but the roster has ${size}.`);
+        break;
+      }
+      case "maxPerFranchise": {
+        const per = new Map<string, Set<string>>();
+        cands.forEach((s) => per.set(s.fr, (per.get(s.fr) ?? new Set()).add(s.pid)));
+        const reach = [...per.values()].reduce((t, ps) => t + Math.min(r.n, ps.size), 0);
+        if (reach < size) issues.push(`"${label}": at most ${reach} players can be taken across all franchises.`);
+        break;
+      }
+      case "sameGroup": {
+        const sizes = new Map<string, Set<string>>();
+        cands.forEach((s) => groupKeys(s, r.by).forEach((k) => sizes.set(k, (sizes.get(k) ?? new Set()).add(s.pid))));
+        const biggest = Math.max(0, ...[...sizes.values()].map((x) => x.size));
+        if (biggest < size) issues.push(`"${label}": the largest group has ${biggest} eligible players; the roster needs ${size}.`);
+        break;
+      }
+      case "uniquePlayer":
+        break;
+    }
+  }
+  if (!issues.length)
+    issues.push("Each rule can be met on its own, but the search found no roster meeting all of them together. Loosen one rule or change the roster size.");
+  return { funnel, issues };
 }
 
 // ---------------------------------------------------------------- team evaluation (stage 4)
@@ -399,44 +555,57 @@ export function evaluate(roster: Stint[], scores: Map<string, number>, obj: Obje
 // ---------------------------------------------------------------- explanation (stage 5)
 export interface PickExplanation {
   stint: Stint;
-  rank: number; // rank among all eligible player-seasons for this objective
+  rank: number; // rank among all eligible player-seasons for this objective; 0 = not eligible
   strengths: { key: AttrKey; value: number }[];
   reason: string;
   alternatives: { stint: Stint; deltaValue: number }[];
 }
 
+/** Explain picks. `only` restricts the work to one roster index (the UI's selected slot). */
 export function explain(
-  roster: Stint[], res: Pick<GenerateResult, "scores" | "candidates">, input: GenerateInput, U: Universe, maxAlts = 3,
+  roster: Stint[], res: Pick<GenerateResult, "scores" | "candidates">, input: GenerateInput, U: Universe,
+  maxAlts = 3, only?: number,
 ): PickExplanation[] {
-  const ctx: Ctx = { rules: input.rules, size: input.size, U };
+  const ctx: Ctx = { rules: input.rules, size: input.size, U, lookahead: "sum" };
   const obj = OBJECTIVES[input.objective];
   const ranked = [...res.candidates].sort(byScore(res.scores));
   const rankOf = new Map(ranked.map((s, i) => [s.id, i + 1]));
   const base = rosterValue(roster, res.scores, obj);
-  const top = ranked.slice(0, 160);
-  return roster.map((s, i) => {
+  const indices = only == null ? roster.map((_, i) => i) : [only];
+  return indices.filter((i) => roster[i]).map((i) => {
+    const s = roster[i];
     const strengths = (["sco", "sho", "pla", "reb", "def", "rim"] as AttrKey[])
       .map((k) => ({ key: k, value: s.A[k] ?? 0 }))
       .sort((x, y) => y.value - x.value)
       .slice(0, 2);
+    // scan candidates in score order (one season per player) and keep the swaps that stay fully compliant
     const alts: { stint: Stint; deltaValue: number }[] = [];
     const seen = new Set(roster.map((r) => r.pid));
-    for (const c of top) {
-      if (seen.has(c.pid)) continue;
+    let scanned = 0;
+    for (const c of ranked) {
+      if (seen.has(c.pid)) continue; // already on the roster or already offered
+      if (++scanned > 400) break;
       const t = [...roster];
       t[i] = c;
-      if (!rosterValid(t, ctx)) continue;
+      if (!rosterValid(t, ctx)) continue; // try this player's other seasons further down
       seen.add(c.pid);
       alts.push({ stint: c, deltaValue: rosterValue(t, res.scores, obj) - base });
-      if (alts.length >= maxAlts * 3) break;
+      if (alts.length >= maxAlts * 4) break;
     }
     alts.sort((x, y) => y.deltaValue - x.deltaValue);
     const rank = rankOf.get(s.id) ?? 0;
     const role = i < 5 ? "starter" : "reserve";
+    const bestAlt = alts[0];
     const reason =
-      rank <= input.size
-        ? `Top-${input.size} ${obj.label.toLowerCase()} season in the pool; ${role} on value alone.`
-        : `Ranked #${rank} individually, chosen as ${role} for ${strengths.map((x) => ATTR_LABEL[x.key].toLowerCase()).join(" and ")} the lineup needed.`;
+      rank === 0
+        ? input.exclude?.has(s.pid)
+          ? "Left out to build this alternative roster, then added back by hand."
+          : "Not eligible under the current rules (a manual pick)."
+        : rank <= input.size
+          ? `Top-${input.size} ${obj.label.toLowerCase()} season among eligible players; ${role} on value alone.`
+          : bestAlt && bestAlt.deltaValue < 0
+            ? `Ranked #${rank} individually, but the best valid replacement (${bestAlt.stint.player.name}) would lower roster value by ${(-bestAlt.deltaValue).toFixed(1)}: this ${role} fits the lineup and the constraints.`
+            : `Ranked #${rank} individually; kept as ${role} to satisfy the roster constraints.`;
     return { stint: s, rank, strengths, reason, alternatives: alts.slice(0, maxAlts) };
   });
 }

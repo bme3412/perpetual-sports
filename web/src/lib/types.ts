@@ -55,10 +55,13 @@ export interface Player {
   pos: string | null;
   hof: boolean;
   draft: { year: number; round: number | null; pick: number | null; team: string } | null;
-  undrafted: boolean;
+  /** true = verifiably undrafted; null = no draft record but the source cannot prove it (pre-1978 debut / ABA) */
+  undrafted: boolean | null;
   first: number;
   last: number;
+  /** set only when retirement is established (2+ absent seasons, or 1 at age 34+) */
   finalSeason: number | null;
+  careerStatus: "retired" | "inactive" | "active";
   rings: number;
   mvps: number;
   allStars: number;
@@ -77,6 +80,9 @@ export interface Stint {
   season: number;
   team: string;
   fr: string;
+  /** conference/division as aligned that season (pre-1971: Eastern/Western Division) */
+  conf: string | null;
+  div: string | null;
   teamName: string;
   age: number | null;
   pos: Position | null;
@@ -112,7 +118,9 @@ export interface Stint {
   dunks: number | null;
   // calculated
   rts: number | null;
-  pts36: number | null;
+  pts36: number | null; // raw per 36 minutes
+  pts36pa: number | null; // per 36, adjusted to league-average team pace
+  paceFactor: number; // league pace / team pace applied to counting stats
   // observed awards
   allStar: boolean;
   allNba: string | null;
@@ -123,6 +131,8 @@ export interface Stint {
   smoy: boolean;
   roy: boolean;
   ring: boolean;
+  /** season awards of a traded player: the source has no team for them, so no stint is credited */
+  splitAwards: string[];
   // estimated
   A: Record<AttrKey, number | null>;
   C: Partial<Record<AttrKey, number>>;
@@ -140,6 +150,7 @@ export interface Universe {
     populationMinMinutes: number;
     shrinkMinutes: number;
     notIngested: string[];
+    careerScope?: string;
   };
   franchises: Franchise[];
   franchiseById: Map<string, Franchise>;

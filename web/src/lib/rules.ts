@@ -34,7 +34,8 @@ export type CandidateRule =
   | { kind: "stat"; stat: SeasonStat; min?: number; max?: number }
   | { kind: "attr"; attr: AttrKey; min?: number; max?: number }
   | { kind: "tag"; any: string[] }
-  | { kind: "eliteSkills"; exactly: number; threshold: number }
+  /** exactly N of the six core skills ≥ threshold; optionally every other core skill ≤ othersMax */
+  | { kind: "eliteSkills"; exactly: number; threshold: number; othersMax?: number }
   | { kind: "hof"; value: boolean }
   | { kind: "not"; rule: CandidateRule }
   | { kind: "anyOf"; rules: CandidateRule[] };
@@ -43,8 +44,10 @@ export type RosterRule =
   | { kind: "uniquePlayer" }
   | { kind: "maxPerFranchise"; n: number }
   | { kind: "minDecades"; n: number }
+  /** at least one player-season from each listed decade */
   | { kind: "onePerDecade"; decades: number[] }
-  | { kind: "minWith"; n: number; rule: CandidateRule; label: string }
+  /** at least n matching players; scope "starters" counts only the starting five */
+  | { kind: "minWith"; n: number; rule: CandidateRule; label: string; scope?: "starters" }
   | { kind: "maxWith"; n: number; rule: CandidateRule; label: string }
   | { kind: "sameGroup"; by: "draftYear" | "college" | "franchise"; label: string };
 
@@ -66,7 +69,7 @@ const inRange = (v: number | null | undefined, r: Range) =>
 
 export function careerValue(s: Stint, f: CareerField): number {
   const p = s.player;
-  if (f === "franchiseCount") return p.franchises.filter((x) => x !== "DEFUNCT").length;
+  if (f === "franchiseCount") return p.franchises.length;
   return p[f] as number;
 }
 
@@ -76,9 +79,9 @@ export function matches(rule: CandidateRule, s: Stint, U: Universe): boolean {
     case "franchise":
       return rule.ids.includes(s.fr);
     case "conference":
-      return U.franchiseById.get(s.fr)?.conf === rule.value;
+      return s.conf === rule.value;
     case "division":
-      return U.franchiseById.get(s.fr)?.div === rule.value;
+      return s.div === rule.value;
     case "seasons":
       return inRange(s.season, { min: rule.from, max: rule.to });
     case "decades":
@@ -98,7 +101,7 @@ export function matches(rule: CandidateRule, s: Stint, U: Universe): boolean {
     case "draftPick":
       return inRange(p.draft?.pick, rule);
     case "undrafted":
-      return p.undrafted;
+      return p.undrafted === true;
     case "college":
       return p.colleges.some((c) => rule.any.includes(c));
     case "career":
@@ -123,8 +126,10 @@ export function matches(rule: CandidateRule, s: Stint, U: Universe): boolean {
     case "tag":
       return s.tags.some((t) => rule.any.includes(t));
     case "eliteSkills": {
-      const skills: AttrKey[] = ["sco", "sho", "pla", "reb", "def", "rim"];
-      return skills.filter((k) => (s.A[k] ?? 0) >= rule.threshold).length === rule.exactly;
+      const vals = CORE_SKILLS.map((k) => s.A[k]);
+      const elite = vals.filter((v) => (v ?? 0) >= rule.threshold).length;
+      if (elite !== rule.exactly) return false;
+      return rule.othersMax == null || vals.every((v) => v == null || v >= rule.threshold || v <= rule.othersMax!);
     }
     case "hof":
       return p.hof === rule.value;
@@ -134,6 +139,8 @@ export function matches(rule: CandidateRule, s: Stint, U: Universe): boolean {
       return rule.rules.some((r) => matches(r, s, U));
   }
 }
+
+export const CORE_SKILLS: AttrKey[] = ["sco", "sho", "pla", "reb", "def", "rim"];
 
 export const eligible = (s: Stint, rules: CandidateRule[], U: Universe) => rules.every((r) => matches(r, s, U));
 
@@ -176,9 +183,9 @@ export function describe(rule: CandidateRule, U?: Universe): string {
     case "franchise":
       return rule.ids.map((id) => U?.franchiseById.get(id)?.name ?? id).join(" / ") + " seasons only";
     case "conference":
-      return `${rule.value}ern Conference franchises`;
+      return `${rule.value} (as aligned that season)`;
     case "division":
-      return `${rule.value} Division franchises`;
+      return `${rule.value} Division (as aligned that season)`;
     case "seasons":
       return `Seasons ${rule.from ?? "…"}–${rule.to ?? "…"}`;
     case "decades":
@@ -216,7 +223,7 @@ export function describe(rule: CandidateRule, U?: Universe): string {
     case "tag":
       return rule.any.join(" / ");
     case "eliteSkills":
-      return `Exactly ${rule.exactly} elite skill (≥ ${rule.threshold})`;
+      return `Exactly ${rule.exactly} elite skill (≥ ${rule.threshold})${rule.othersMax != null ? `, all others ≤ ${rule.othersMax}` : ""}`;
     case "hof":
       return rule.value ? "Hall of Famers" : "Not in the Hall of Fame";
     case "not":
@@ -235,9 +242,9 @@ export function describeRoster(rule: RosterRule, U?: Universe): string {
     case "minDecades":
       return `At least ${rule.n} decades represented`;
     case "onePerDecade":
-      return `One from each: ${rule.decades.map((d) => `${d}s`).join(", ")}`;
+      return `At least one from each: ${rule.decades.map((d) => `${d}s`).join(", ")}`;
     case "minWith":
-      return `At least ${rule.n} × ${rule.label}`;
+      return `At least ${rule.n} × ${rule.label}${rule.scope === "starters" ? " in the starting five" : ""}`;
     case "maxWith":
       return `At most ${rule.n} × ${rule.label}`;
     case "sameGroup":
@@ -254,10 +261,17 @@ export interface Compliance {
   hard: true;
 }
 
-export function groupKey(s: Stint, by: "draftYear" | "college" | "franchise"): string | null {
-  if (by === "draftYear") return s.player.draft ? String(s.player.draft.year) : null;
-  if (by === "college") return s.player.colleges[0] ?? null;
-  return s.fr;
+/** Every group a stint belongs to (a player can have attended several colleges). */
+export function groupKeys(s: Stint, by: "draftYear" | "college" | "franchise"): string[] {
+  if (by === "draftYear") return s.player.draft ? [String(s.player.draft.year)] : [];
+  if (by === "college") return s.player.colleges;
+  return [s.fr];
+}
+
+/** Groups shared by every stint on the roster. */
+export function commonGroups(roster: Stint[], by: "draftYear" | "college" | "franchise"): string[] {
+  if (!roster.length) return [];
+  return roster.slice(1).reduce((acc, s) => acc.filter((k) => groupKeys(s, by).includes(k)), groupKeys(roster[0], by));
 }
 
 export function rosterCompliance(roster: Stint[], rules: RuleSet, size: number, U: Universe): Compliance[] {
@@ -297,8 +311,9 @@ export function rosterCompliance(roster: Stint[], rules: RuleSet, size: number, 
         break;
       }
       case "minWith": {
-        const n = roster.filter((s) => matches(r.rule, s, U)).length;
-        out.push({ label, ok: n >= r.n, detail: `${n} on roster`, hard: true });
+        const pool = r.scope === "starters" ? roster.slice(0, 5) : roster;
+        const n = pool.filter((s) => matches(r.rule, s, U)).length;
+        out.push({ label, ok: n >= r.n, detail: `${n} ${r.scope === "starters" ? "starting" : "on roster"}`, hard: true });
         break;
       }
       case "maxWith": {
@@ -307,11 +322,68 @@ export function rosterCompliance(roster: Stint[], rules: RuleSet, size: number, 
         break;
       }
       case "sameGroup": {
-        const keys = new Set(roster.map((s) => groupKey(s, r.by)));
-        out.push({ label, ok: keys.size <= 1 && !keys.has(null), detail: [...keys].join(", ") || "—", hard: true });
+        const common = commonGroups(roster, r.by);
+        out.push({ label, ok: roster.length > 0 && common.length > 0, detail: common.join(", ") || "No shared group", hard: true });
         break;
       }
     }
   }
   return out;
+}
+
+// ---------------------------------------------------------------- untrusted input (share links)
+const isObj = (v: unknown): v is Record<string, unknown> => !!v && typeof v === "object" && !Array.isArray(v);
+const optNum = (v: unknown) => v === undefined || (typeof v === "number" && Number.isFinite(v));
+const num = (v: unknown) => typeof v === "number" && Number.isFinite(v);
+const numArr = (v: unknown) => Array.isArray(v) && v.every(num);
+const strArr = (v: unknown) => Array.isArray(v) && v.every((x) => typeof x === "string");
+const range = (r: Record<string, unknown>) => optNum(r.min) && optNum(r.max);
+const CAREER_FIELDS = Object.keys(CAREER_TEXT);
+const FLAGS = Object.keys(FLAG_TEXT);
+const STATS: SeasonStat[] = ["ppg", "rpg", "apg", "spg", "bpg", "fg3p", "fg3a", "ftp", "tsp", "per", "bpm", "ws48", "mpg", "g", "usg"];
+
+/** Full shape check of a candidate rule from an untrusted source: every field its evaluator reads. */
+export function isCandidateRule(v: unknown, depth = 0): v is CandidateRule {
+  if (!isObj(v) || typeof v.kind !== "string" || depth > 8) return false;
+  switch (v.kind) {
+    case "franchise": return strArr(v.ids);
+    case "conference": return v.value === "East" || v.value === "West";
+    case "division": return typeof v.value === "string";
+    case "seasons": return optNum(v.from) && optNum(v.to);
+    case "decades": case "draftYear": case "draftRound": return numArr(v.values);
+    case "age": case "height": case "weight": case "draftPick": return range(v);
+    case "position": case "college": case "tag": return strArr(v.any);
+    case "undrafted": return true;
+    case "career": return CAREER_FIELDS.includes(v.field as string) && range(v);
+    case "seasonFlag": return FLAGS.includes(v.flag as string);
+    case "stat": return STATS.includes(v.stat as SeasonStat) && range(v);
+    case "attr": return Object.hasOwn(ATTR_LABEL, v.attr as string) && range(v);
+    case "eliteSkills": return num(v.exactly) && num(v.threshold) && optNum(v.othersMax);
+    case "hof": return typeof v.value === "boolean";
+    case "not": return isCandidateRule(v.rule, depth + 1);
+    case "anyOf": return Array.isArray(v.rules) && v.rules.every((r) => isCandidateRule(r, depth + 1));
+    default: return false;
+  }
+}
+
+export function isRosterRule(v: unknown): v is RosterRule {
+  if (!isObj(v)) return false;
+  switch (v.kind) {
+    case "uniquePlayer": return true;
+    case "maxPerFranchise": case "minDecades": return num(v.n);
+    case "onePerDecade": return numArr(v.decades);
+    case "minWith": return num(v.n) && isCandidateRule(v.rule) && typeof v.label === "string" && (v.scope === undefined || v.scope === "starters");
+    case "maxWith": return num(v.n) && isCandidateRule(v.rule) && typeof v.label === "string";
+    case "sameGroup": return ["draftYear", "college", "franchise"].includes(v.by as string) && typeof v.label === "string";
+    default: return false;
+  }
+}
+
+export function isRuleSet(v: unknown): v is RuleSet {
+  return (
+    isObj(v) &&
+    Array.isArray(v.candidate) && v.candidate.every((r) => isCandidateRule(r)) &&
+    Array.isArray(v.roster) && v.roster.every(isRosterRule) &&
+    Array.isArray(v.prefer) && v.prefer.every((p) => isObj(p) && isCandidateRule(p.rule) && num(p.weight) && typeof p.label === "string")
+  );
 }

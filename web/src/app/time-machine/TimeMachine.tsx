@@ -58,17 +58,17 @@ export function TimeMachine() {
 
   return (
     <div className="pt-10">
-      <div className="grid grid-cols-12 gap-8">
-        <div className="col-span-8">
+      <div className="grid grid-cols-1 gap-6 lg:grid-cols-12 lg:gap-8">
+        <div className="lg:col-span-8">
           <div className="kicker">Player Time Machine</div>
-          <h1 className="display mt-2 text-[4rem]">{player.name}</h1>
+          <h1 className="display mt-2 text-[2.6rem] md:text-[4rem]">{player.name}</h1>
           <div className="label mt-3 text-muted">
             {player.first - 1}–{player.last} · {player.seasons} seasons · {player.franchises.length} franchise{player.franchises.length === 1 ? "" : "s"} · {player.rings} title{player.rings === 1 ? "" : "s"} · {player.mvps} MVP · {player.allStars}× All-Star{player.hof ? " · Hall of Fame" : ""}
           </div>
         </div>
-        <div className="col-span-4 self-end">
+        <div className="self-end lg:col-span-4">
           <label className="label text-muted" htmlFor="tm-search">Travel to another player</label>
-          <input id="tm-search" value={q} onChange={(e) => setQ(e.target.value)} placeholder="Name…" className="mt-1 w-full border-b border-ink bg-transparent py-1.5 text-[1.05rem] placeholder:italic focus:outline-none" />
+          <input id="tm-search" value={q} onChange={(e) => setQ(e.target.value)} placeholder="Name…" className="mt-1 w-full border-b border-ink bg-transparent py-1.5 text-[1.05rem] placeholder:italic" />
           <ul>
             {results.map((p) => (
               <li key={p.id}>
@@ -89,7 +89,8 @@ export function TimeMachine() {
           <h2 className="display text-[2rem]">Versions compared</h2>
           <span className="label text-muted">Click seasons on the timeline · up to four</span>
         </div>
-        <table className="mt-5 w-full border-collapse">
+        <div className="overflow-x-auto">
+        <table className="mt-5 w-full min-w-[40rem] border-collapse">
           <thead>
             <tr>
               <th className="w-[14rem]" />
@@ -116,8 +117,13 @@ export function TimeMachine() {
             <Row label="Win shares / 48" cells={cols.map((s) => fmt.pct(s.ws48))} best={best(cols.map((s) => s.ws48))} />
             <Group label="Era adjustment" prov="calculated" />
             <Row label="TS% vs league" cells={cols.map((s) => (s.rts == null ? "—" : `${s.rts > 0 ? "+" : ""}${(s.rts * 100).toFixed(1)} pts`))} best={best(cols.map((s) => s.rts))} />
-            <Row label="Points per 36" cells={cols.map((s) => fmt.one(s.pts36))} best={best(cols.map((s) => s.pts36))} />
             <Row label="League pace · 3PA rate" cells={cols.map((s) => { const l = U.league.get(s.season); return `${fmt.one(l?.pace ?? null)} · ${l?.x3par != null ? Math.round(l.x3par * 100) + "%" : "—"}`; })} />
+            <Group label="Rate (per 36 minutes)" prov="calculated" />
+            <Row label="Points per 36, raw" cells={cols.map((s) => fmt.one(s.pts36))} />
+            <Row label="Points per 36, team-pace adjusted" cells={cols.map((s) => fmt.one(s.pts36pa))} best={best(cols.map((s) => s.pts36pa))} />
+            <Group label="Career context" prov="calculated" />
+            <Row label="Season rank in career (overall)" cells={cols.map((s) => careerRank(seasons, s))} />
+            <Row label="Season of career" cells={cols.map((s) => (s.exp != null ? `Year ${fmt.int(s.exp)} of ${player.seasons}` : "—"))} />
             <Group label="Attributes (0–99, era-relative)" prov="estimated" />
             {KEYS.map((k) => (
               <tr key={k} className="border-b border-rule">
@@ -141,6 +147,7 @@ export function TimeMachine() {
             <Row label="Recommended role" cells={cols.map(role)} italic />
           </tbody>
         </table>
+        </div>
       </section>
     </div>
   );
@@ -173,16 +180,22 @@ function Row({ label, cells, best = -1, italic }: { label: string; cells: string
   );
 }
 
+function careerRank(seasons: Stint[], s: Stint) {
+  const rated = seasons.filter((x) => x.A.ovr != null).sort((a, b) => (b.A.ovr ?? 0) - (a.A.ovr ?? 0) || (a.id < b.id ? -1 : 1));
+  const i = rated.findIndex((x) => x.id === s.id);
+  return i < 0 ? "—" : `#${i + 1} of ${rated.length}`;
+}
+
 function Timeline({ U, seasons, selected, onToggle }: { U: Universe; seasons: Stint[]; selected: string[]; onToggle: (id: string) => void }) {
   const first = seasons[0].season, last = seasons[seasons.length - 1].season;
   const span = Math.max(1, last - first);
   const W = 1376, H = 230, padX = 30, top = 20, base = 180;
   const x = (s: number) => padX + ((s - first) / span) * (W - padX * 2);
-  const y = (v: number) => base - ((v - 40) / 59) * (base - top);
+  const y = (v: number) => base - ((Math.max(40, Math.min(99, v)) - 40) / 59) * (base - top);
   const pts = seasons.filter((s) => s.A.ovr != null);
   return (
     <div className="mt-8">
-      <svg viewBox={`0 0 ${W} ${H}`} className="w-full" role="img" aria-label="Overall rating by season">
+      <svg viewBox={`0 0 ${W} ${H}`} className="w-full" role="group" aria-label="Overall rating by season; each point is a season you can add to the comparison">
         {[60, 80, 99].map((v) => (
           <g key={v}>
             <line x1={padX} x2={W - padX} y1={y(v)} y2={y(v)} stroke="var(--rule)" strokeDasharray={v === 99 ? "" : "2 4"} />
@@ -194,7 +207,21 @@ function Timeline({ U, seasons, selected, onToggle }: { U: Universe; seasons: St
           const on = selected.includes(s.id);
           const cx = x(s.season + s.stintIdx * 0.3), cy = y(s.A.ovr!);
           return (
-            <g key={s.id} onClick={() => onToggle(s.id)} className="cursor-pointer">
+            <g
+              key={s.id}
+              onClick={() => onToggle(s.id)}
+              onKeyDown={(e) => {
+                if (e.key === "Enter" || e.key === " ") {
+                  e.preventDefault();
+                  onToggle(s.id);
+                }
+              }}
+              tabIndex={0}
+              role="button"
+              aria-pressed={on}
+              aria-label={`${seasonLabel(s.season)} ${s.teamName}, overall ${s.A.ovr}`}
+              className="cursor-pointer focus:outline-none [&:focus-visible>circle:last-of-type]:stroke-[4]"
+            >
               <circle cx={cx} cy={cy} r={14} fill="transparent" />
               <circle cx={cx} cy={cy} r={on ? 7 : 4.5} fill={on ? franchiseColor(U, s.fr) : "var(--paper)"} stroke={franchiseColor(U, s.fr)} strokeWidth="2" />
               {on && <text x={cx} y={cy - 13} textAnchor="middle" className="num" fontSize="12" fill="var(--ink)">{s.A.ovr}</text>}

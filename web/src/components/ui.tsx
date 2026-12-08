@@ -1,6 +1,8 @@
 "use client";
+import Link from "next/link";
 import type { AttrKey, Stint, Universe } from "@/lib/types";
 import { ATTR_LABEL, heightLabel, seasonLabel } from "@/lib/types";
+import { useUniverse } from "@/lib/store";
 
 export const fmt = {
   pct: (v: number | null) => (v == null ? "—" : v.toFixed(3).replace(/^0/, "")),
@@ -9,9 +11,23 @@ export const fmt = {
   signed: (v: number | null, d = 1) => (v == null ? "—" : `${v > 0 ? "+" : ""}${v.toFixed(d)}`),
 };
 
-export function Loading({ what = "the archive" }: { what?: string }) {
+/** `failed`: an extra load this page depends on (e.g. the league file), with its own retry. */
+export function Loading({ what = "the archive", failed }: { what?: string; failed?: { error: string | null; retry: () => void } }) {
+  const u = useUniverse();
+  const error = u.error ?? failed?.error ?? null;
+  const retry = u.error ? u.retry : failed?.retry ?? u.retry;
+  if (error)
+    return (
+      <div className="py-32 text-center" role="alert">
+        <div className="kicker text-bad">{u.error ? "The archive" : what.replace(/^the /, "The ")} did not load</div>
+        <div className="display mt-3 text-3xl italic text-muted">{error}</div>
+        <button type="button" onClick={retry} className="label mt-6 border border-ink px-4 py-2 text-[0.8rem] hover:bg-wood">
+          Try again
+        </button>
+      </div>
+    );
   return (
-    <div className="py-32 text-center">
+    <div className="py-32 text-center" role="status" aria-live="polite">
       <div className="kicker">One moment</div>
       <div className="display mt-3 text-3xl italic text-muted">Opening {what}…</div>
     </div>
@@ -26,12 +42,23 @@ export type Era = "archive" | "colorblock" | "modern";
 export const eraOf = (season: number): Era => (season < 1980 ? "archive" : season < 2000 ? "colorblock" : "modern");
 
 /** Provenance marker: a tiny typographic label, not a badge. */
+const PROV_TEXT = {
+  observed: "Observed: copied from the source (Basketball-Reference) as recorded.",
+  calculated: "Calculated: a fixed formula applied to observed data.",
+  estimated: "Estimated: output of the attribute model, with a confidence value.",
+  subjective: "Subjective: a judgement rule (e.g. recommended roles), not a measurement.",
+} as const;
+
 export function Prov({ kind }: { kind: "observed" | "calculated" | "estimated" | "subjective" }) {
   const map = { observed: "Obs.", calculated: "Calc.", estimated: "Est.", subjective: "Subj." };
   return (
-    <span className="label text-[0.58rem] text-muted" title={`${kind} — see methodology`}>
+    <Link
+      href={`/methodology#${kind}`}
+      className="label text-[0.62rem] text-muted underline decoration-dotted underline-offset-2 hover:text-accent"
+      title={PROV_TEXT[kind]}
+    >
       {map[kind]}
-    </span>
+    </Link>
   );
 }
 
@@ -103,8 +130,17 @@ export function Accolades({ s }: { s: Stint }) {
   if (s.smoy) a.push("6MOY");
   if (s.roy) a.push("ROY");
   if (s.allStar) a.push("All-Star");
-  if (!a.length) return null;
-  return <div className="label text-[0.68rem] text-ink-2">{a.join(" · ")}</div>;
+  if (!a.length && !s.splitAwards?.length) return null;
+  return (
+    <div className="label text-[0.68rem] text-ink-2">
+      {a.join(" · ")}
+      {s.splitAwards?.length ? (
+        <span className="text-muted" title="Season award of a traded player. The source does not record which team it belongs to, so it is not credited to this stint.">
+          {a.length ? " · " : ""}Season, split across teams: {s.splitAwards.join(", ")}
+        </span>
+      ) : null}
+    </div>
+  );
 }
 
 export function SeasonHead({ s, U, size = "md" }: { s: Stint; U: Universe; size?: "sm" | "md" | "lg" }) {
@@ -119,7 +155,7 @@ export function SeasonHead({ s, U, size = "md" }: { s: Stint; U: Universe; size?
       <div className={`display ${big} mt-1`}>{s.player.name}</div>
       <div className="label mt-2 text-muted">
         {s.pos ?? "—"} · Age {fmt.int(s.age)} · {heightLabel(s.player.ht)} · {s.player.wt ? `${s.player.wt} lb` : "—"}
-        {s.player.draft ? ` · ${s.player.draft.year} draft, #${fmt.int(s.player.draft.pick)}` : s.player.undrafted ? " · Undrafted" : ""}
+        {s.player.draft ? ` · ${s.player.draft.year} draft, #${fmt.int(s.player.draft.pick)}` : s.player.undrafted === true ? " · Undrafted" : s.player.undrafted === null ? " · Draft record unknown" : ""}
       </div>
     </div>
   );
@@ -127,11 +163,14 @@ export function SeasonHead({ s, U, size = "md" }: { s: Stint; U: Universe; size?
 
 /** The collectible season card — era-specific treatment, restrained franchise color. */
 export function SeasonCard({
-  s, U, selected, onClick, slotLabel, draggable, onDragStart, dim, compact,
+  s, U, selected, onClick, slotLabel, draggable, onDragStart, dim, compact, metric,
 }: {
   s: Stint; U: Universe; selected?: boolean; onClick?: () => void; slotLabel?: string; draggable?: boolean;
   onDragStart?: (e: React.DragEvent) => void; dim?: boolean; compact?: boolean;
+  /** the number the roster is ranked by (the objective's score); defaults to overall rating */
+  metric?: { label: string; value: number | null; title?: string };
 }) {
+  const m = metric ?? { label: "OVR", value: s.A.ovr ?? null, title: "Overall rating (estimated, era-relative)" };
   const color = franchiseColor(U, s.fr);
   const era = eraOf(s.season);
   const last = s.player.name.split(" ").slice(1).join(" ") || s.player.name;
@@ -161,8 +200,8 @@ export function SeasonCard({
               <div className={`display truncate ${compact ? "text-[1.05rem]" : "text-[1.3rem]"} leading-none`}>{last}</div>
             </div>
             <div className="text-right">
-              <div className={`num ${compact ? "text-lg" : "text-2xl"} leading-none`}>{s.A.ovr ?? "—"}</div>
-              <div className="label text-[0.55rem] text-muted">OVR</div>
+              <div className={`num ${compact ? "text-lg" : "text-2xl"} leading-none`} title={m.title}>{m.value == null ? "—" : Math.round(m.value)}</div>
+              <div className="label text-[0.55rem] text-muted">{m.label}</div>
             </div>
           </div>
           <div className="mt-1.5 flex items-center justify-between">
