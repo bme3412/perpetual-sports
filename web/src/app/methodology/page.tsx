@@ -128,11 +128,15 @@ export default function Methodology() {
       </p>
       <p className="mt-3">
         The engine keeps every possession in order: each shot, made or missed, each rebound, free-throw trip and turnover. That log is
-        what a game shows: the ten player cards, the score-margin line, the caption for each play, and the written account. The engine
-        defends as a team, so when a card is marked as contesting a missed shot it is simply the defender at the same position. The
-        arrow on a card compares a player&apos;s points so far with his real average that season, per minute played. Playback is paced,
-        not real time: it slows when a game is close and late and pauses before a shot that could tie or win it.
-        The ball that travels between the cards is illustration: the engine knows who passed, shot and rebounded, not where anyone stood. The account is assembled by fixed rules from the log (overtime, a late go-ahead basket, a comeback
+        what a game shows: the card for the player in the play, the ten players on the court, the score, the caption for each play, the score-margin line and the written
+        account. Playback is paced, not real time: it slows when a game is close and late and pauses before a shot that could tie or
+        win it. A replay is a cut of one to two and a half minutes, or every play at about the pace of a live game (eight minutes).
+        The large card shows one play at a time: the plays chosen for it are lead changes, runs, a scorer reaching a round number,
+        anything late in a close game and the last basket, each given at least two seconds.
+        Where the players stand, how they move and where a shot is drawn are illustration: the engine knows who shot, from what range,
+        who passed and who rebounded, not where anyone stood. Positions are placed by fixed rules from the log, the same way every
+        time. The away team is drawn in its second colour when the two teams&apos; colours would be hard to tell apart.
+        The account is assembled by fixed rules from the log (overtime, a late go-ahead basket, a comeback
         from ten or more down, a decisive run, a wire-to-wire win, or one lopsided quarter, in that order of preference). Play clock times
         are spaced evenly across possessions; the engine does not model the shot clock.
       </p>
@@ -191,9 +195,10 @@ export default function Methodology() {
       <h2 className="display mt-10 text-[1.9rem]">Portraits</h2>
       <p className="mt-3">
         Portraits are free-licensed photos from Wikimedia Commons, matched to players through Wikidata. Each is cropped to the face and
-        printed in the team&apos;s colour. A photo is left out when no face can be found, the face is too small or turned away, two
-        players share the frame, or the photo is dated more than ten years after the player retired; those players are shown by their
-        initials. A portrait is not tied to the season on the card: it is the one free photo that exists, whichever year it was
+        printed in the team&apos;s colour. Where the photo is a weak picture of the right man (the face small, blurred or
+        turned to a profile, or the photo taken more than ten years after he retired), it is reduced to four flat tones: an abstract
+        portrait, still made from his photo. A photo is left out when no face can be found, the face is tiny, or two players share
+        the frame; those players are shown by their initials. A portrait is not tied to the season on the card: it is the one free photo that exists, whichever year it was
         taken. <Link href="/credits" className="underline">Photo credits</Link>.
       </p>
 

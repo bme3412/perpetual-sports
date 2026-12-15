@@ -4,15 +4,17 @@
 import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
 import { useMemo, useState } from "react";
-import { CALLS_PER_DAY, LIVE_MS, SCHEDULED_PER_DAY, ladderLeague, newTeam, rankOfIndex, replayGame, scheduledGame, withRoster } from "@/lib/ladder";
+import { LIVE_MS, SCHEDULED_PER_DAY, ladderLeague, newTeam, rankOfIndex, replayGame, scheduledGame, withRoster } from "@/lib/ladder";
 import { GUEST_ID, nickname, type League } from "@/lib/league";
 import { rosterFromShare } from "@/lib/resolveSlots";
-import { useLadder } from "@/lib/useLadder";
+import { useLadder, useSince } from "@/lib/useLadder";
 import { useLeague } from "@/lib/useLeague";
 import { Loading } from "@/components/ui";
 import { GameStage } from "@/components/game";
-import { GameLog, LADDER_LABEL, RecordBook, ResultLine, Standings, StartTeam, TeamPanel } from "@/components/ladder";
-import { Countdown, SimLabel, TeamTag, eraName, tipText } from "@/components/league";
+import { GameLog, LADDER_LABEL, LadderHome, RecordBook, ResultLine } from "@/components/ladder";
+import { Climb } from "@/components/climb";
+import { TeamScout } from "@/components/team";
+import { Countdown, SimLabel, TeamTag, tipText } from "@/components/league";
 import { LineupCourt } from "@/components/Court";
 
 type LadderT = ReturnType<typeof useLadder>;
@@ -22,50 +24,34 @@ export function Ladder() {
   const ladder = useLadder(base, now);
   const params = useSearchParams();
   const router = useRouter();
+  const since = useSince();
   if (!base || now == null || !ladder.order) return <Loading what="the ladder" failed={{ error: leagueError, retry: retryLeague }} />;
   const adopt = params.get("team");
   const gameId = params.get("g");
   if (adopt) return <AdoptView base={base} now={now} share={adopt} ladder={ladder} />;
   if (gameId) return <GameView base={base} now={now} id={gameId} fresh={params.get("new") === "1"} ladder={ladder} />;
   const { team, live } = ladder;
+  const total = ladder.order.length + (team ? 1 : 0);
   const can = !!team && ladder.callsLeft > 0 && !live;
+  const callOut = (idx: number) => { const id = ladder.call(idx); if (id) router.push(`/ladder?g=${id}&new=1`); };
 
   return (
     <div className="pt-8">
-      {team && ladder.GL ? <TeamPanel ladder={ladder} base={base} now={now} onLadder /> : <StartTeam total={ladder.total} />}
+      <LadderHome ladder={ladder} base={base} now={now} since={since} />
 
-      {team && ladder.GL && (
-        <section id="call" className="rule-heavy mt-12 scroll-mt-6 pt-6">
-          <div className="flex flex-wrap items-baseline justify-between gap-3">
-            <h2 className="display text-[1.9rem]">Call a game</h2>
-            <span className="label text-[0.68rem] text-muted">{ladder.callsLeft} of {CALLS_PER_DAY} left today</span>
-          </div>
-          <p className="mt-2 max-w-2xl text-[1rem] text-ink-2">
-            Call out a team above you and the game is played now, on their court. Win and you take their rung. Lose and you fall as many
-            rungs as you were reaching for.
-          </p>
-          {ladder.options.length === 0 ? (
-            <p className="mt-4 italic text-muted">You hold the top rung. Nobody is left to call out; the scheduled games are how you keep it.</p>
-          ) : (
-            <div className="mt-4 grid grid-cols-1 gap-3 md:grid-cols-3">
-              {ladder.options.map((o) => (
-                <div key={o.idx} className="flex flex-col border border-ink bg-sheet p-4">
-                  <div className="label flex items-baseline justify-between text-[0.68rem] text-muted"><span>{o.label}</span><span>{team.pos + 1 - o.rank} {team.pos + 1 - o.rank === 1 ? "rung" : "rungs"} up</span></div>
-                  <div className="mt-2 flex items-baseline gap-3"><span className="num text-[1.5rem] leading-none">{o.rank}</span><TeamTag L={base} id={o.team.id} /></div>
-                  <div className="label mt-2 text-[0.68rem] text-muted">rating {o.team.rating.toFixed(1)} · {eraName(o.team.homeEra).toLowerCase()} rules</div>
-                  <button type="button" disabled={!can} className="label mt-4 bg-ink px-3 py-2 text-[0.75rem] text-paper hover:bg-accent"
-                    onClick={() => { const id = ladder.call(o.idx); if (id) router.push(`/ladder?g=${id}&new=1`); }}>
-                    Play at the {nickname(base, o.team.id)}
-                  </button>
-                </div>
-              ))}
-            </div>
-          )}
-          {!can && ladder.options.length > 0 && (
-            <p className="mt-3 text-[0.9rem] italic text-muted">{live ? "Your team is on the floor: call a game when this one is over." : "Today's called games are used. The allowance returns with the next cup."}</p>
-          )}
-        </section>
-      )}
+      <section id="call" className="rule-heavy mt-12 scroll-mt-6 pt-6">
+        <h2 className="display text-[1.9rem]">The climb</h2>
+        <p className="mt-2 max-w-2xl text-[1rem] text-ink-2">
+          {total} rungs, the best team in history at the top.{team ? "" : " Every team in the pool holds one; yours would start at the bottom."}
+        </p>
+        <div className="mt-5">
+          <Climb base={base} order={ladder.order} team={team && ladder.GL ? team : null} options={ladder.options} callsLeft={ladder.callsLeft} canCall={can}
+            onCall={callOut} scout={(id) => <TeamScout base={base} ladder={ladder} id={id} onCall={callOut} />} />
+        </div>
+        {team && !can && ladder.options.length > 0 && (
+          <p className="mt-3 text-[0.9rem] italic text-muted">{live ? "Your team is on the floor: call a game when this one is over." : "Today's called games are used. The allowance returns with the next cup."}</p>
+        )}
+      </section>
 
       {team && (
         <section className="rule-heavy mt-12 pt-6">
@@ -75,14 +61,9 @@ export function Ladder() {
         </section>
       )}
 
-      <section className="rule-heavy mt-12 grid grid-cols-1 gap-10 pt-6 lg:grid-cols-12">
-        <div className="lg:col-span-5">
-          <h2 className="display text-[1.9rem]">The rungs</h2>
-          <p className="mt-2 text-[0.92rem] text-muted">Every team in the pool, in rating order{team ? ", with your team where it stands" : ""}.</p>
-          <div className="mt-3"><Standings base={base} order={ladder.order} team={team} /></div>
-        </div>
-        {team && (
-          <div className="lg:col-span-7">
+      {team && (
+        <section className="rule-heavy mt-12 pt-6">
+          <div className="max-w-3xl">
             <h2 className="display text-[1.9rem]">Your games</h2>
             <p className="mt-2 text-[0.92rem] text-muted">
               {SCHEDULED_PER_DAY} scheduled games a day against teams near you. Beat one above and you take its rung; lose to one below and you fall to its rung.
@@ -97,8 +78,8 @@ export function Ladder() {
               </button>
             </div>
           </div>
-        )}
-      </section>
+        </section>
+      )}
       <p className="mt-8 max-w-2xl text-[0.88rem] italic text-muted">
         The ladder is kept in this browser only. There is no server, so nobody else sees your team, and it is not on anyone else&apos;s ladder.
       </p>

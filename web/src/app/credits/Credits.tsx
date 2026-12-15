@@ -13,7 +13,7 @@ export function Credits() {
     if (!U || !faces) return null;
     return [...faces].flatMap(([pid, c]) => {
       const p = U.players.get(pid);
-      return p ? [{ pid, name: p.name, c }] : [];
+      return p && !c.x ? [{ pid, name: p.name, c }] : []; // a headshot that is not free is not listed among the free ones
     }).sort((a, b) => a.name.localeCompare(b.name));
   }, [U, faces]);
 
@@ -25,7 +25,9 @@ export function Credits() {
       <p className="mt-4 max-w-3xl text-[1.08rem] leading-relaxed text-ink-2">
         The {rows.length.toLocaleString()} portraits come from Wikimedia Commons, where each is in the public domain or under a Creative
         Commons licence. Every photo has been cropped to the face, converted to grayscale and tinted. The altered versions are offered under
-        the same licence as their originals. A player with no usable free photo is shown by his initials.
+        the same licence as their originals. A weak photo is reduced to four flat tones. A player
+        with no usable free photo is shown by an abstract cut of his NBA.com headshot, which is not free and is not listed here, or by
+        his initials.
       </p>
       <ul className="mt-8 grid grid-cols-1 gap-x-8 md:grid-cols-2">
         {rows.map(({ pid, name, c }) => (

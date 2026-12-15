@@ -13,7 +13,7 @@ const def = buildLeagueDef(U, fingerprint(text));
 // Anchor the real season teams to their real net rating (src/lib/anchor.ts). The ratings come from the pipeline's
 // team export, written by the same build.py run as universe.json.
 {
-  const csv = readFileSync(new URL("../../data/export/team_season.csv", import.meta.url), "utf8").trim().split("\n");
+  const csv = readFileSync(new URL("../../data/export/team_season.csv", import.meta.url), "utf8").trim().split(/\r?\n/); // the pipeline writes CRLF
   const head = csv[0].split(",");
   const at = (name: string) => head.indexOf(name);
   const real = new Map<string, number>();
@@ -21,6 +21,16 @@ const def = buildLeagueDef(U, fingerprint(text));
     const c = line.split(",");
     const o = Number(c[at("o_rtg")]), d = Number(c[at("d_rtg")]);
     if (c[at("o_rtg")] && c[at("d_rtg")] && Number.isFinite(o) && Number.isFinite(d)) real.set(`S:${c[at("season")]}:${c[at("franchise_id")]}`, o - d);
+  }
+  // what each of those teams really did, for its page
+  const byId = new Map(def.teams.map((t) => [t.id, t]));
+  for (const line of csv.slice(1)) {
+    const c = line.split(",");
+    const t = byId.get(`S:${c[at("season")]}:${c[at("franchise_id")]}`);
+    const w = Number(c[at("wins")]), l = Number(c[at("losses")]);
+    if (t && real.has(t.id) && c[at("wins")] && Number.isFinite(w) && Number.isFinite(l)) {
+      t.real = { w, l, net: Math.round(real.get(t.id)! * 10) / 10, playoffs: c[at("made_playoffs")] === "true" };
+    }
   }
   const a = anchorSeasonTeams(def, U, real);
   console.log(`anchors: ${a.anchored} season teams fitted to real net rating; margin error ${a.rmsBefore.toFixed(1)} → ${a.rmsAfter.toFixed(1)} points (rms), ${a.slope.toFixed(0)} points per unit of edge${a.unmatched.length ? `; no real rating for ${a.unmatched.join(", ")}` : ""}`);

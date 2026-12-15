@@ -1,7 +1,7 @@
 "use client";
 // The Ladder on screen: this browser's team, the rungs around it, and its games (lib/ladder.ts, lib/useLadder.ts).
 import Link from "next/link";
-import { useMemo, useState } from "react";
+import { useMemo } from "react";
 import {
   CALLS_PER_DAY, RECORD_LABEL, SCHEDULED_PER_DAY, bookOf, rankOfIndex, replayGame, type LadderEntry, type LadderState, type RecordKey,
 } from "@/lib/ladder";
@@ -9,10 +9,9 @@ import { story } from "@/lib/story";
 import { seasonLabel } from "@/lib/types";
 import { CountUp, fmt } from "./ui";
 import { GUEST_ID, nickname, type League } from "@/lib/league";
-import type { LeagueTeam } from "@/lib/leagueDef";
 import type { useLadder } from "@/lib/useLadder";
 import { FlowThumb, GameStage } from "./game";
-import { Countdown, TeamTag, tipText } from "./league";
+import { Countdown, tipText } from "./league";
 
 type Ladder = ReturnType<typeof useLadder>;
 
@@ -32,22 +31,7 @@ export function ResultLine({ base, e }: { base: League; e: LadderEntry }) {
 }
 
 /** First visit: there is no team yet. */
-export function StartTeam({ total, compact = false }: { total: number | null; compact?: boolean }) {
-  // under the live game on Home: one line and a way in
-  if (compact) {
-    return (
-      <div className="flex flex-wrap items-center justify-between gap-x-8 gap-y-3 border border-ink bg-sheet px-5 py-4">
-        <p className="min-w-0 text-[1.05rem] leading-snug text-ink-2">
-          <span className="display mr-2 text-[1.35rem] text-ink">Build a team. Climb past every team in history.</span>
-          Twelve player-seasons, the bottom rung{total ? ` of ${total}` : ""}, {SCHEDULED_PER_DAY} games a day.
-        </p>
-        <div className="flex shrink-0 flex-wrap items-center gap-3">
-          <Link href="/lab" className="label bg-ink px-4 py-2.5 text-[0.8rem] text-paper hover:bg-accent">Build your team →</Link>
-          <Link href="/ladder" className="label text-[0.75rem] text-accent hover:underline">See the ladder</Link>
-        </div>
-      </div>
-    );
-  }
+export function StartTeam({ total }: { total: number | null }) {
   return (
     <div className="border border-ink bg-sheet p-5 md:p-7">
       <div className="kicker">The Ladder</div>
@@ -149,7 +133,7 @@ const sinceText = (since: number, now: number) =>
   now - since < 20 * 3_600_000 ? tipText(since) : new Date(since).toLocaleDateString(undefined, { weekday: "long", month: "short", day: "numeric" });
 
 /** Home for a returning team: what it did while this browser was away, each game with its margin line and its story. */
-export function MorningReport({ ladder, base, now, fresh, since }: { ladder: Ladder; base: League; now: number; fresh: LadderEntry[]; since: number }) {
+export function MorningReport({ ladder, base, now, fresh, since, onLadder = false }: { ladder: Ladder; base: League; now: number; fresh: LadderEntry[]; since: number; onLadder?: boolean }) {
   const { team, order, upcoming, rank, total } = ladder;
   const index = useMemo(() => new Map((order ?? []).map((t, i) => [t.id, i])), [order]);
   const shown = useMemo(() => fresh.slice(-REPORT_MAX).reverse(), [fresh]);
@@ -221,17 +205,17 @@ export function MorningReport({ ladder, base, now, fresh, since }: { ladder: Lad
         ) : <span />}
         {fresh.length > shown.length && <Link href="/ladder" className="label text-[0.7rem] text-accent hover:underline">and {fresh.length - shown.length} earlier {fresh.length - shown.length === 1 ? "game" : "games"} →</Link>}
       </div>
-      <TeamActions ladder={ladder} />
+      <TeamActions ladder={ladder} onLadder={onLadder} />
     </div>
   );
 }
 
-/** What the home page opens on: the team, the invitation to start one, or a roster that can no longer be read. */
+/** What the ladder page opens on: the team, what it did while this browser was away, or the invitation to start one. */
 export function LadderHome({ ladder, base, now, since }: { ladder: Ladder; base: League; now: number; since: number | null }) {
   // games that finished since the last visit are the lead; a game on the floor now outranks them
   const log = ladder.team?.log;
   const fresh = useMemo(() => (log && since != null ? log.filter((e) => e.t > since) : []), [log, since]);
-  if (!ladder.hasTeam) return <StartTeam total={ladder.total} compact />;
+  if (!ladder.hasTeam) return <StartTeam total={ladder.total} />;
   if (!ladder.GL) {
     return (
       <p className="max-w-2xl text-[1.05rem] italic text-muted">
@@ -239,48 +223,30 @@ export function LadderHome({ ladder, base, now, since }: { ladder: Ladder; base:
       </p>
     );
   }
-  if (fresh.length && !ladder.live) return <MorningReport ladder={ladder} base={base} now={now} fresh={fresh} since={since!} />;
-  return <TeamPanel ladder={ladder} base={base} now={now} />;
+  if (fresh.length && !ladder.live) return <MorningReport ladder={ladder} base={base} now={now} fresh={fresh} since={since!} onLadder />;
+  return <TeamPanel ladder={ladder} base={base} now={now} onLadder />;
 }
 
-/** The rungs: the top of the ladder and the stretch around the viewer's team, or all of them. */
-export function Standings({ base, order, team }: { base: League; order: LeagueTeam[]; team: LadderState | null }) {
-  const [all, setAll] = useState(false);
-  const pos = team ? team.pos : Infinity;
-  const rows = useMemo(() => {
-    const list: { rank: number; t: LeagueTeam | null }[] = order.map((t, i) => ({ rank: rankOfIndex(i, pos), t }));
-    if (team) list.splice(team.pos, 0, { rank: team.pos + 1, t: null });
-    return list;
-  }, [order, team, pos]);
-  const near = (rank: number) => rank <= 5 || (team ? Math.abs(rank - (team.pos + 1)) <= 6 : rank <= 15);
-  const shown = all ? rows : rows.filter((r) => near(r.rank));
-  return (
-    <div>
-      <table className="w-full text-[0.98rem]">
-        <thead>
-          <tr className="label border-b border-ink text-left text-[0.68rem] text-muted">
-            <th className="w-14 py-1 font-normal">Rank</th>
-            <th className="py-1 font-normal">Team</th>
-            <th className="py-1 text-right font-normal">Rating</th>
-          </tr>
-        </thead>
-        <tbody>
-          {shown.map((r, i) => (
-            <tr key={r.t?.id ?? "you"} className={`border-b border-rule ${i > 0 && r.rank - shown[i - 1].rank > 1 ? "border-t-2 border-t-ink" : ""} ${r.t ? "" : "bg-sheet"}`}>
-              <td className="num py-1.5">{r.rank}</td>
-              <td className="py-1.5">
-                {r.t ? <TeamTag L={base} id={r.t.id} size="sm" /> : <span className="display text-[0.95rem] leading-none text-accent">{team!.name} <span className="label ml-1 text-[0.68rem]">your team</span></span>}
-              </td>
-              <td className="num py-1.5 text-right text-muted">{r.t ? r.t.rating.toFixed(1) : ""}</td>
-            </tr>
-          ))}
-        </tbody>
-      </table>
-      <button type="button" onClick={() => setAll(!all)} className="label mt-3 text-[0.68rem] text-accent hover:underline">
-        {all ? "Show only the top and the rungs near you" : `Show all ${rows.length} rungs`}
-      </button>
-    </div>
+/** The team in one line, for Home's strip: where it stands and what is next, or the invitation to start one. */
+export function TeamChip({ ladder, now, since }: { ladder: Ladder; now: number; since: number | null }) {
+  const { team, rank, total, live, upcoming } = ladder;
+  const fresh = team && since != null ? team.log.filter((e) => e.t > since) : [];
+  const cell = (href: string, value: React.ReactNode, cta: string) => (
+    <Link href={href} className="group block px-4 py-3 hover:bg-wood/50">
+      <div className="label flex items-baseline justify-between gap-2 text-[0.68rem] text-muted"><span>Your team</span><span className="text-accent group-hover:underline">{cta} →</span></div>
+      <div className="mt-1 text-[1.02rem] leading-snug">{value}</div>
+    </Link>
   );
+  if (!ladder.hasTeam) return cell("/ladder", <>Build a team and climb past every team in history.</>, "Start");
+  if (!team || !ladder.GL || rank == null) return cell("/ladder", <span className="italic text-muted">Your team needs a new roster.</span>, "The ladder");
+  if (live) return cell(`/ladder?g=${live.id}`, <><span className="font-semibold text-accent">{team.name} are playing now.</span> No. {rank} of {total}</>, "Watch");
+  const w = fresh.filter((e) => e.won).length;
+  return cell("/ladder", (
+    <>
+      <span className="font-semibold">{team.name}</span> · No. {rank} of {total}
+      {fresh.length ? <> · {w}–{fresh.length - w} since your last visit</> : upcoming ? <> · next game in <Countdown to={upcoming.tip} now={now} /></> : null}
+    </>
+  ), fresh.length ? "The report" : "The ladder");
 }
 
 /** The team's games, newest first. */

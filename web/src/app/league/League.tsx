@@ -6,23 +6,20 @@ import {
   HISTORY_DAYS, ROUND_GAME, ROUND_NAMES, champions, championAt, cup, cupNumber, cupRecords, findGame, finish, matchupKnown, nickname, standing, statusOf,
   teamBox, teamGames, wildcardSlot, type League as LeagueT, type Tournament,
 } from "@/lib/league";
-import type { TeamKind } from "@/lib/leagueDef";
 import { ladderOrder, rankOfIndex } from "@/lib/ladder";
-import { encodeRoster } from "@/lib/share";
 import { rosterFromShare } from "@/lib/resolveSlots";
-import { useLadderState } from "@/lib/useLadder";
+import { useLadder } from "@/lib/useLadder";
 import { useLeague, type Wildcard } from "@/lib/useLeague";
 import { seasonLabel } from "@/lib/types";
-import { Loading, fmt } from "@/components/ui";
+import { Loading } from "@/components/ui";
 import { Bracket, GameCard } from "@/components/bracket";
 import { GameStage } from "@/components/game";
 import { Countdown, SimLabel, TeamTag, eraName, tipText } from "@/components/league";
 import { LineupCourt } from "@/components/Court";
-
-const KIND_LABEL: Record<TeamKind, string> = {
-  season: "A real single-season team", decade: "A franchise's best of one decade", college: "College alumni",
-  franchise: "An all-time franchise roster", themed: "A themed roster",
-};
+import { KIND_LABEL, TeamFacts, Versus, labLink } from "@/components/team";
+import { NumbersTable, PlayerCard, ScoutingReport } from "@/components/scout";
+import { ordinal, scoutTeam } from "@/lib/scout";
+import { TIERS } from "@/components/climb";
 
 export function League() {
   const { L, base, now, day, T, wildcard, setEntry, leagueError, retryLeague } = useLeague();
@@ -264,11 +261,13 @@ function Champions({ L, now }: { L: LeagueT; now: number }) {
 }
 
 function TeamView({ L, base, id, T, now }: { L: LeagueT; base: LeagueT; id: string; T: Tournament; now: number }) {
+  const router = useRouter();
   const t = L.teamById.get(id)!;
   const roster = L.rosters.get(id)!;
   const inField = T.seedOf.has(id);
-  const [mine] = useLadderState();
-  const rung = useMemo(() => ladderOrder(base).findIndex((x) => x.id === id), [base, id]);
+  const ladder = useLadder(base, now);
+  const order = useMemo(() => ladderOrder(base), [base]);
+  const rung = useMemo(() => order.findIndex((x) => x.id === id), [order, id]);
   const games = inField ? teamGames(T, id, now) : [];
   const s = inField ? standing(T, id, now) : null;
   const final = games.filter((g) => g.end <= now).length;
@@ -278,15 +277,20 @@ function TeamView({ L, base, id, T, now }: { L: LeagueT; base: LeagueT; id: stri
     () => Array.from({ length: Math.min(T.day, HISTORY_DAYS) }, (_, i) => cup(base, T.day - 1 - i)).filter((P) => P.seedOf.has(id)),
     [base, T.day, id],
   );
-  const share = encodeRoster({
-    v: 1, c: null, o: "greatness", n: Math.min(15, Math.max(5, roster.length)), ids: roster.map((x) => x.id), name: t.name,
-    r: { candidate: [], roster: [{ kind: "uniquePlayer" }], prefer: [] },
-  });
-  const where = !s ? "Not in today's field"
-    : s.state === "champion" ? "Champions" : s.state === "alive" ? `Alive in the ${ROUND_NAMES[s.round].toLowerCase()}` : `Out in the ${ROUND_NAMES[s.round].toLowerCase()}, beaten by the ${nickname(L, s.by!)}`;
+  const own = ladder.team ? ladder.team.pos + 1 : null;
+  const total = order.length + (ladder.team ? 1 : 0);
+  const where = !s ? null
+    : s.state === "champion" ? "Champions of today's cup" : s.state === "alive" ? `Alive in the ${ROUND_NAMES[s.round].toLowerCase()} of today's cup` : `Out of today's cup in the ${ROUND_NAMES[s.round].toLowerCase()}, beaten by the ${nickname(L, s.by!)}`;
+  const callOut = (idx: number) => { const g = ladder.call(idx); if (g) router.push(`/ladder?g=${g}&new=1`); };
+  // a guest (the viewer's own wildcard) is not on the ladder, so it cannot be ranked against it
+  const sc = useMemo(() => (t.guest || rung < 0 ? null : scoutTeam(base, order, id)), [base, order, id, rung, t.guest]);
+  const rank = rung >= 0 ? rankOfIndex(rung, ladder.team ? ladder.team.pos : Infinity) : null;
+  const tier = rank == null ? null : TIERS.find((x) => rank <= x.to) ?? TIERS[TIERS.length - 1];
+  const rot = sc?.rotation ?? [];
   return (
     <div className="pt-10">
-      <Link href="/league" className="label text-[0.7rem] text-muted hover:text-ink">← The bracket</Link>
+      {/* a team is reached from the ladder, the bracket, a game: go back to wherever that was */}
+      <button type="button" onClick={() => (window.history.length > 1 ? router.back() : router.push("/league"))} className="label text-[0.7rem] text-muted hover:text-ink">← Back</button>
       <div className="mt-3 flex flex-wrap items-end justify-between gap-4">
         <div>
           <div className="kicker">{KIND_LABEL[t.kind]}</div>
@@ -294,69 +298,87 @@ function TeamView({ L, base, id, T, now }: { L: LeagueT; base: LeagueT; id: stri
             {t.name}
           </h1>
           <div className="label mt-3 text-muted">
-            {inField ? `${T.theme.title} · seed ${T.seedOf.get(id)} · ` : ""}{where} · {rung >= 0 ? `ladder No. ${rankOfIndex(rung, mine ? mine.pos : Infinity)} · ` : ""}rating {t.rating.toFixed(1)} · home court: {eraName(t.homeEra).toLowerCase()} rules
+            Rating {t.rating.toFixed(1)}
+            {rank != null && <> · <Link href="/ladder" className="hover:text-accent">No. {rank} of {total} on the ladder{tier ? `, ${tier.name.toLowerCase()}` : ""}</Link>{own != null && <span className="text-accent"> · your team is No. {own}</span>}</>}
+            {" "}· home court: {eraName(t.homeEra).toLowerCase()} rules{where ? ` · ${where}` : ""}
           </div>
         </div>
-        {!t.guest && (
-          <div className="flex flex-wrap gap-2">
-            <Link href={`/lab?s=${share}`} className="label bg-ink px-3 py-2 text-[0.72rem] text-paper hover:bg-accent">Open roster in the Lab</Link>
-          </div>
-        )}
+        {!t.guest && <Link href={labLink(t, roster)} className="label border border-ink px-3 py-2 text-[0.72rem] hover:bg-wood">Open the roster in the Lab</Link>}
       </div>
 
-      <section className="rule-heavy mt-8 grid grid-cols-1 gap-10 pt-6 lg:grid-cols-12">
+      {!t.guest && <div className="mt-7"><TeamFacts L={L} id={id} /></div>}
+
+      {sc && <ScoutingReport t={t} sc={sc} />}
+
+      {sc && (
+        <>
+          <section className="rule-heavy mt-10 pt-6">
+            <h2 className="display text-[1.7rem]">The starting five</h2>
+            <div className="mt-4 grid grid-cols-1 gap-3 xl:grid-cols-2">
+              {rot.slice(0, 5).map((r) => <PlayerCard key={r.s.id} t={t} r={r} cup={box.get(r.s.id)} />)}
+            </div>
+          </section>
+          {rot.length > 5 && (
+            <section className="rule-heavy mt-10 pt-6">
+              <div className="flex flex-wrap items-baseline justify-between gap-x-6">
+                <h2 className="display text-[1.7rem]">The bench</h2>
+                <span className="label text-[0.68rem] text-muted">{sc.bench.rank != null ? `${ordinal(sc.bench.rank)} best second unit of ${sc.n}` : ""}</span>
+              </div>
+              <div className="mt-4 grid grid-cols-1 gap-3 md:grid-cols-2 xl:grid-cols-3">
+                {rot.slice(5).map((r) => <PlayerCard key={r.s.id} t={t} r={r} cup={box.get(r.s.id)} compact />)}
+              </div>
+            </section>
+          )}
+          <section className="rule-heavy mt-10 pt-6">
+            <h2 className="display text-[1.7rem]">The numbers</h2>
+            <NumbersTable rot={rot} box={box} />
+          </section>
+        </>
+      )}
+
+      <section className="rule-heavy mt-10 grid grid-cols-1 gap-10 pt-6 lg:grid-cols-12">
         <div className="lg:col-span-7">
-          <h2 className="display text-[1.7rem]">Roster</h2>
-          <div className="overflow-x-auto">
-            <table className="mt-3 w-full min-w-[32rem] text-[0.92rem]">
-              <thead>
-                <tr className="label border-b border-ink text-left text-[0.68rem] text-muted">
-                  <th className="py-1 font-normal">Player</th>
-                  <th className="py-1 font-normal">Season</th>
-                  <th className="py-1 text-right font-normal">GRT</th>
-                  <th className="py-1 text-right font-normal">GP</th>
-                  <th className="py-1 text-right font-normal">MIN</th>
-                  <th className="py-1 text-right font-normal">PTS</th>
-                  <th className="py-1 text-right font-normal">REB</th>
-                  <th className="py-1 text-right font-normal">AST</th>
-                </tr>
-              </thead>
-              <tbody>
-                {roster.map((p, i) => {
-                  const b = box.get(p.id);
-                  const pg = (v: number) => (b && b.gp ? fmt.one(v / b.gp) : "—");
-                  return (
-                    <tr key={p.id} className={`border-b border-rule ${i === 4 ? "border-b-ink" : ""}`}>
-                      <td className="py-1.5">{p.player.name} <span className="label text-[0.68rem] text-muted">{p.pos ?? ""}</span></td>
-                      <td className="num py-1.5 text-muted">{seasonLabel(p.season)}</td>
-                      <td className="num py-1.5 text-right">{p.A.grt ?? "—"}</td>
-                      <td className="num py-1.5 text-right text-muted">{b?.gp ?? 0}</td>
-                      <td className="num py-1.5 text-right text-muted">{pg(b?.min ?? 0)}</td>
-                      <td className="num py-1.5 text-right">{pg(b?.pts ?? 0)}</td>
-                      <td className="num py-1.5 text-right">{pg(b?.reb ?? 0)}</td>
-                      <td className="num py-1.5 text-right">{pg(b?.ast ?? 0)}</td>
-                    </tr>
-                  );
-                })}
-              </tbody>
-            </table>
-          </div>
-          <div className="mt-2 text-[0.82rem] italic text-muted">Simulated averages in today&apos;s cup. Starters above the line; the last two reserves only play when the rotation needs them.</div>
+          {!t.guest && (
+            <>
+              <h2 className="display text-[1.7rem]">Against your team</h2>
+              <div className="mt-3"><Versus ladder={ladder} base={base} id={id} onCall={callOut} /></div>
+            </>
+          )}
         </div>
         <div className="lg:col-span-5">
-          <h2 className="display text-[1.7rem]">Recent cups</h2>
-          {past.length === 0 ? <p className="mt-3 italic text-muted">Not in any cup of the last two weeks.</p> : (
-            <table className="mt-3 w-full text-[0.95rem]">
-              <tbody>
-                {past.map((P) => (
-                  <tr key={P.day} className="border-b border-rule">
-                    <td className="py-1.5"><Link href={`/league?d=${P.day}`} className="label text-[0.68rem] text-muted hover:text-accent">No. {cupNumber(P.day)} · {P.theme.title}</Link></td>
-                    <td className="num py-1.5 text-xs text-muted">seed {P.seedOf.get(id)}</td>
-                    <td className={`py-1.5 text-right ${P.champion === id ? "font-semibold text-accent" : ""}`}>{finish(P, id)}</td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
+          <h2 className="display text-[1.7rem]">In the cup</h2>
+          {inField && <p className="mt-2 text-[0.98rem] text-ink-2">{T.theme.title}, seed {T.seedOf.get(id)}. {where}.</p>}
+          {past.length === 0 ? <p className="mt-3 italic text-muted">{inField ? "Not in any earlier cup of the last two weeks." : "Not in today's field, or any cup of the last two weeks."}</p> : (
+            <ol className="mt-3 border-t border-rule">
+              {past.map((P) => {
+                // every game of a past cup is over, so how it went can be told in full
+                const lost = P.games.find((g) => g.loser === id);
+                const wins = P.games.filter((g) => g.winner === id).length;
+                const score = (g: (typeof P.games)[number]) => `${Math.max(g.homeScore, g.awayScore)}–${Math.min(g.homeScore, g.awayScore)}`;
+                const final = P.games.find((g) => g.round === ROUND_NAMES.length - 1);
+                return (
+                  <li key={P.day} className="border-b border-rule py-2.5">
+                    <div className="flex items-baseline justify-between gap-3">
+                      <Link href={`/league?d=${P.day}`} className="label text-[0.68rem] text-muted hover:text-accent">No. {cupNumber(P.day)} · {P.theme.title} · seed {P.seedOf.get(id)}</Link>
+                      <span className={`text-[0.98rem] ${P.champion === id ? "font-semibold text-accent" : ""}`}>{P.champion === id ? "Champions" : finish(P, id) === "Runner-up" ? "Runners-up" : `Out in the ${finish(P, id).toLowerCase()}`}</span>
+                    </div>
+                    <p className="mt-1 text-[0.95rem] leading-snug text-ink-2">
+                      {wins > 0 && <>Won {wins} {wins === 1 ? "game" : "games"}{lost ? ", then " : ". "}</>}
+                      {lost ? (
+                        <>
+                          {wins > 0 ? "lost" : "Lost"} {score(lost)} to the{" "}
+                          <Link href={`/league?t=${encodeURIComponent(lost.winner)}`} className="underline decoration-rule underline-offset-4 hover:text-accent">{nickname(base, lost.winner)}</Link>
+                          {" "}(seed {lost.winner === lost.home ? lost.homeSeed : lost.awaySeed}).{" "}
+                          <Link href={`/league?g=${lost.id}`} className="label ml-1 text-[0.68rem] text-accent hover:underline">That game →</Link>
+                        </>
+                      ) : final && (
+                        <>Beat the {nickname(base, final.loser)} {score(final)} in the final. <Link href={`/league?g=${final.id}`} className="label ml-1 text-[0.68rem] text-accent hover:underline">That game →</Link></>
+                      )}
+                    </p>
+                  </li>
+                );
+              })}
+            </ol>
           )}
         </div>
       </section>
@@ -370,6 +392,7 @@ function TeamView({ L, base, id, T, now }: { L: LeagueT; base: LeagueT; id: stri
           </div>
         </section>
       )}
+      <div className="mt-8"><SimLabel /></div>
     </div>
   );
 }

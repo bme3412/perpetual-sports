@@ -216,7 +216,7 @@ const sum = (xs: number[]) => xs.reduce((t, v) => t + v, 0);
  * was recorded (1977-78 on) it is used as it stands; before that, the scoring rating stands in for it.
  * Calibrated on real season teams (scripts/sim-calibrate.ts): simulated scoring must track real scoring.
  */
-const shotShare = (s: Stint) =>
+export const shotShare = (s: Stint) =>
   s.usg != null ? Math.pow(s.usg / 20, SIM_TUNING.usgPow) : clamp(Math.exp(SIM_TUNING.scoShare * z(s, "sco")), 0.5, MAX_SHARE);
 /** the stand-in may not exceed a 35% usage rate: the highest ratings of the 1950s otherwise took two shots in five */
 const MAX_SHARE = 1.75;

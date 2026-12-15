@@ -20,7 +20,11 @@ import {
   CALLS_PER_DAY, LIVE_MS, SCHEDULED_PER_DAY, bookOf, callGame, callOptions, callsLeft, isLadderState, ladderLeague, ladderOrder, liveGame, newTeam,
   replayGame, settle, slotAfter, slotEnd, slotTip, withRoster, type LadderState,
 } from "../src/lib/ladder";
-import { at, msAt, timeline } from "../src/lib/pace";
+import { at, highlightAt, highlights, msAt, reelMs, timeline, watchScale } from "../src/lib/pace";
+import { COURT_H, COURT_W, choreo, marker, rimOf, sceneAt, toFull } from "../src/lib/choreo";
+import { rotation } from "../src/lib/sim";
+import { featured, featuredAt } from "../src/lib/feature";
+import { buildIndex, search } from "../src/lib/search";
 import { moments } from "../src/lib/moments";
 import { ARC_R, COURT_DEPTH, HOOP, shotSpots } from "../src/lib/shots";
 import { winProb } from "../src/lib/winprob";
@@ -175,6 +179,8 @@ console.log(`anchors: BOS starters ${[...starters("franchise-bos")].join(", ")} 
   }
   const kinds: Record<string, number> = {};
   const lengths: number[] = [];
+  const reels: number[] = [];
+  const cards: number[] = [];
   let momentCount = 0;
   let holds = 0, upsets = 0, played = 0;
   const DAYS = 14;
@@ -249,6 +255,52 @@ console.log(`anchors: BOS starters ${[...starters("franchise-bos")].join(", ")} 
         if (sp.three !== (q.kind === "three" || q.kind === "miss3") || sp.made !== q.pts > 0 || sp.side !== q.side) fail(`${g.id}: shot ${k} does not match its play`);
         if (sp.three !== outside) fail(`${g.id}: shot ${k} is a ${sp.three ? "three inside" : "two outside"} the line (${Math.round(sp.x)}, ${Math.round(sp.y)})`);
       });
+      // the court (lib/choreo.ts): ten players and a ball, always on the floor, the same every time; when a
+      // shot lands its shooter is on its spot and the ball is at the rim he shoots at
+      const fives: [Stint[][], Stint[][]] = [rotation(L.rosters.get(g.home)!), rotation(L.rosters.get(g.away)!)];
+      const ch = choreo(g, fives);
+      for (const scale of [watchScale(tl), watchScale(tl) / 4]) {
+        for (let i = 0; i <= 60; i++) {
+          const sc = sceneAt(ch, tl, (tl.total * i) / 60, scale);
+          const off = [...sc.pos, ...(sc.ball.show ? [sc.ball] : [])].find((q) => !(q.x >= 0 && q.x <= COURT_W && q.y >= 0 && q.y <= COURT_H));
+          if (sc.pos.length !== 10 || off) fail(`${g.id}: the court has someone off the floor ${Math.round((tl.total * i) / 60)}ms in`);
+          if (!(sc.ball.h >= 0 && sc.ball.h <= 1.2)) fail(`${g.id}: the ball is at height ${sc.ball.h}`);
+        }
+      }
+      if (JSON.stringify(sceneAt(ch, tl, tl.total / 3, 6)) !== JSON.stringify(sceneAt(choreo(g, fives), tl, tl.total / 3, 6))) fail(`${g.id}: the court is not the same twice`);
+      for (let k = 3; k < plays.length; k += 17) {
+        const q = plays[k], sp = spots[k];
+        const sc = sceneAt(ch, tl, tl.playMs[k] - 0.001, watchScale(tl));
+        if (sc.n > k || sc.seg !== q.seg) fail(`${g.id}: the court is on the wrong play at ${k}`);
+        if (k > 0 && tl.playMs[k] === tl.playMs[k - 1]) continue;
+        if (!sp) continue;
+        const want = toFull(q.side, sp.x, sp.y), who = sc.pos[marker(q.side, q.slot)], rim = rimOf(q.side);
+        if (Math.hypot(who.x - want.x, who.y - want.y) > 16) fail(`${g.id}: the shooter of play ${k} is ${Math.round(Math.hypot(who.x - want.x, who.y - want.y))} units from the shot`);
+        if (Math.hypot(sc.ball.x - rim.x, sc.ball.y - rim.y) > 6) fail(`${g.id}: the ball of play ${k} is not at the rim as it lands`);
+        if ((rim.x < COURT_W / 2) !== (q.side === 1)) fail(`${g.id}: play ${k} is at the wrong end`);
+      }
+      // the highlights reel: a few clips inside the game, in order, short enough for the break
+      const clips = highlights(L, g), reel = reelMs(tl, clips, watchScale(tl));
+      if (clips.length < 1 || clips.length > 5 || reel > 45_000) fail(`${g.id}: ${clips.length} highlight clips lasting ${Math.round(reel / 1000)}s`);
+      clips.forEach((c, k) => {
+        if (c.first < 0 || c.last >= plays.length || c.first > c.last || (k > 0 && c.last <= clips[k - 1].last)) fail(`${g.id}: highlight clip ${k} is out of place`);
+        if (!c.title || /undefined|NaN|null/.test(c.title + c.sub)) fail(`${g.id}: bad highlight: ${c.title} / ${c.sub}`);
+      });
+      const first = highlightAt(tl, clips, 0, watchScale(tl)), end = highlightAt(tl, clips, reel - 1, watchScale(tl));
+      if (!first || first.clip !== 0 || !end || end.clip !== clips.length - 1 || end.ms > tl.total || highlightAt(tl, clips, reel + 1, watchScale(tl))) fail(`${g.id}: the highlights reel does not run from its first clip to its last`);
+      // the play cards (lib/feature.ts): scoring plays only, in order, far enough apart to read, the last basket among them
+      for (const gap of [2000, 330]) {
+        const feat = featured(L, g, tl, gap);
+        const lastBasket = plays.reduce((m, q, k) => (q.pts > 0 ? k : m), -1);
+        if (feat.length < 8 || feat[feat.length - 1] !== lastBasket) fail(`${g.id}: ${feat.length} play cards, ending on play ${feat[feat.length - 1]} of ${lastBasket}`);
+        feat.forEach((k, i) => {
+          if (plays[k].pts === 0) fail(`${g.id}: a play card for play ${k}, which did not score`);
+          if (i > 0 && (k <= feat[i - 1] || tl.playMs[k] - tl.playMs[feat[i - 1]] < gap)) fail(`${g.id}: play cards ${i - 1} and ${i} are too close`);
+        });
+        if (featuredAt(feat, 0) !== -1 || featuredAt(feat, plays.length) !== lastBasket || featuredAt(feat, feat[0] + 1) !== feat[0] || featuredAt(feat, feat[0]) !== -1) fail(`${g.id}: the play card on show is wrong`);
+        if (gap === 2000) cards.push(feat.length);
+      }
+      reels.push(reel / 1000);
       momentCount += ms.length;
       lengths.push(tl.total / 1000);
       holds += tl.holds.length;
@@ -309,6 +361,10 @@ console.log(`anchors: BOS starters ${[...starters("franchise-bos")].join(", ")} 
   const champs = Array.from({ length: DAYS }, (_, i) => `${cup(L, i).theme.id === "open" ? "OPEN " : ""}${nickname(L, cup(L, i).champion)} (${cup(L, i).seedOf.get(cup(L, i).champion)})`);
   console.log(`cups: ${played} games in ${DAYS} days · lower seed won ${((100 * upsets) / played).toFixed(0)}% · champions (seed): ${champs.join(" · ")}`);
   lengths.sort((x, y) => x - y);
+  reels.sort((x, y) => x - y);
+  cards.sort((x, y) => x - y);
+  console.log(`play cards in a cut replay: ${cards[0]} fewest · ${cards[cards.length >> 1]} median · ${cards[cards.length - 1]} most`);
+  console.log(`highlights: ${Math.round(reels[0])}s shortest reel · ${Math.round(reels[reels.length >> 1])}s median · ${Math.round(reels[reels.length - 1])}s longest`);
   console.log(`playback: ${Math.round(lengths[0])}s shortest · ${Math.round(lengths[lengths.length >> 1])}s median · ${Math.round(lengths[lengths.length - 1])}s longest · ${(holds / lengths.length).toFixed(1)} held shots a game`);
   console.log(`moments: ${(momentCount / lengths.length).toFixed(1)} a game`);
   // win probability: even at the tip between equals, rising with the margin, settled at the end
@@ -348,6 +404,28 @@ console.log(`anchors: BOS starters ${[...starters("franchise-bos")].join(", ")} 
   // the strongest twelve the Lab can build is the one picked for overall rating: the engine plays on ratings, not on
   // greatness, and the greatness twelve is only about level with the tenth rung
   const strongest = shareOf(generate({ rules: { candidate: [], roster: [{ kind: "uniquePlayer" }], prefer: [] }, objective: "overall", size: 12 }, U).roster.map((s) => s.id), "Strongest Twelve");
+
+  // search (lib/search.ts): the team meant comes first, every word is accounted for, small slips are forgiven
+  {
+    const ix = buildIndex(order, (id) => L.rosters.get(id)!.map((p) => p.player.name));
+    const top = (q: string) => search(ix, q)[0]?.id;
+    const all = (q: string) => search(ix, q);
+    for (const [q, want] of [["96 bulls", "S:1996:CHI"], ["1996 bulls", "S:1996:CHI"], ["’96 Bulls", "S:1996:CHI"], ["80s celtics", "D:BOS:1980"], ["all time lakers", "F:LAL"], ["duke", "C:Duke"], ["celtcs 08", "S:2008:BOS"], ["sixers 83", "S:1983:PHI"]] as const) {
+      if (def.teams.some((t) => t.id === want) && top(q) !== want) fail(`search: "${q}" gives ${top(q)}, not ${want}`);
+    }
+    if (all("96 bulls").length !== 1) fail(`search: "96 bulls" finds ${all("96 bulls").length} teams`);
+    if (all("").length || all("zzzzqq").length || all("bulls zzzzqq").length) fail("search: something was found for nothing");
+    const mj = all("michael jordan");
+    if (!mj.length || mj.slice(0, 5).some((h) => !h.who.includes("Michael Jordan") || !L.rosters.get(h.id)!.some((p) => p.player.name === "Michael Jordan"))) fail("search: michael jordan does not lead with his teams");
+    const magic = all("magic johnson")[0];
+    if (!magic || !magic.who.includes("Magic Johnson")) fail(`search: "magic johnson" leads with ${magic?.id} (${magic?.who.join(", ")})`);
+    if (all("jokic").length === 0 || all("JOKIĆ").length !== all("jokic").length) fail("search: accents or case change the result");
+    const pair = all("jordan pippen");
+    if (!pair.length || pair.some((h) => !["Jordan", "Pippen"].every((n) => L.rosters.get(h.id)!.some((p) => p.player.name.endsWith(n))))) fail("search: jordan pippen finds a team without both");
+    const bulls = all("bulls");
+    if (bulls.some((h, i) => i > 0 && h.score > bulls[i - 1].score)) fail("search: results are not best first");
+    console.log(`search: "bulls" ${bulls.length} teams · "michael jordan" ${mj.length} · "96 bulls" → ${L.teamById.get(top("96 bulls")!)?.short}`);
+  }
 
   // the timetable
   for (let k = 0; k < 40; k++) {

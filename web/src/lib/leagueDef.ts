@@ -45,6 +45,8 @@ export interface LeagueTeam {
    * add up to in the simulation. Fitted by lib/anchor.ts to the team's real net rating; absent for every other kind.
    */
   edge?: number;
+  /** what a real season team really did: its record, its net rating (points per 100 possessions) and whether it made the playoffs. Observed. */
+  real?: { w: number; l: number; net: number; playoffs: boolean };
   /** a roster built in the Lab: never in pool.json */
   guest?: boolean;
 }

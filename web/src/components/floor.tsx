@@ -1,284 +1,209 @@
 "use client";
-// The floor a game plays on: a half court for each team, the five on it as name tags, and every shot left
-// where it was taken, so the game builds a shot chart as it goes. Shot positions are illustration
-// (lib/shots.ts): the engine knows who shot and from what range, not where anyone stood. The ball follows
-// the play log between the tags and the two rims.
+// The floor a game plays on: one court, the ten players on it and the ball. Where anyone stands is
+// illustration (lib/choreo.ts): the engine knows who shot, from what range, who passed and who rebounded,
+// not where they were. The players and the ball are moved every animation frame, straight on the DOM, from
+// choreo's pure sceneAt(); React only redraws when a play lands (names, points, the shots on the floor).
 import { useEffect, useMemo, useRef } from "react";
 import { type Game, type League } from "@/lib/league";
 import { MOMENT_LABEL } from "@/lib/moments";
+import { COURT_H, COURT_W, choreo, landed, marker, sceneAt, standing, toFull, type Scene } from "@/lib/choreo";
 import type { Placed, Timeline } from "@/lib/pace";
-import { COURT_DEPTH, HOOP, shotSpots } from "@/lib/shots";
-import { REGULATION_SECONDS, rotation, type Play } from "@/lib/sim";
+import { shotSpots } from "@/lib/shots";
+import { rotation } from "@/lib/sim";
 import { lastName } from "@/lib/story";
 import type { Stint } from "@/lib/types";
-import { CourtSvg } from "./Court";
-import { TeamTag } from "./league";
+import { FullCourtSvg } from "./Court";
 
-interface Line { pts: number; reb: number; ast: number; streak: number; sec: number }
-type Mark = "made" | "shooting" | "rebound" | "assist" | "turnover";
-const MARK_TEXT: Record<Mark, string> = { made: "Scores", shooting: "Shoots…", rebound: "Rebound", assist: "Assist", turnover: "Turnover" };
-
-/** Where the five stand on their half court, PG to C, in court units. */
-const TAG_XY: [number, number][] = [[250, 348], [84, 262], [416, 262], [362, 104], [138, 104]];
-const pctX = (x: number) => `${(x / 500) * 100}%`;
-const pctY = (y: number) => `${(y / COURT_DEPTH) * 100}%`;
-
-/** Everything the floor shows at game second `t`: each player's line so far, who is on court, and what just happened. */
-function floorAt(g: Game, lineups: [Stint[][], Stint[][]], t: number, hold: number | null) {
-  const plays = g.result.plays;
-  const lines = new Map<string, Line>(); // keyed `${side}:${stint id}`: the same player-season can be on both teams
-  const get = (side: number, id: string) => {
-    const k = `${side}:${id}`;
-    let l = lines.get(k);
-    if (!l) lines.set(k, (l = { pts: 0, reb: 0, ast: 0, streak: 0, sec: 0 }));
-    return l;
-  };
-  let last: Play | null = null;
-  let n = 0;
-  for (const p of plays) {
-    if (p.t > t) break;
-    n++;
-    const l = get(p.side, p.by);
-    l.pts += p.pts;
-    if (p.kind === "two" || p.kind === "three") l.streak++;
-    else if (p.kind === "miss2" || p.kind === "miss3") l.streak = 0;
-    if (p.ast) get(p.side, p.ast).ast++;
-    if (p.reb) get(p.oreb ? p.side : 1 - p.side, p.reb).reb++;
-    last = p;
-  }
-  // seconds on the floor: eight six-minute segments, and the closing five play any overtime
-  for (const side of [0, 1]) {
-    lineups[side].forEach((five, seg) => {
-      const sec = Math.max(0, Math.min(360, t - seg * 360)) + (seg === 7 ? Math.max(0, t - REGULATION_SECONDS) : 0);
-      if (sec > 0) for (const s of five) get(side, s.id).sec += sec;
-    });
-  }
-  const held = hold != null ? plays[hold] : null;
-  const seg = held?.seg ?? last?.seg ?? 0;
-  // what the tags are showing: the shot in the air if the clock is held, otherwise the play that just happened.
-  // A miss is only its mark on the court: the tags stay quiet for the routine.
-  const marks = new Map<string, Mark>();
-  if (held) marks.set(`${held.side}:${held.by}`, "shooting");
-  else if (last) {
-    if (last.kind === "tov") marks.set(`${last.side}:${last.by}`, "turnover");
-    else if (last.pts > 0) marks.set(`${last.side}:${last.by}`, "made");
-    if (last.ast) marks.set(`${last.side}:${last.ast}`, "assist");
-    if (last.reb) marks.set(`${last.oreb ? last.side : 1 - last.side}:${last.reb}`, "rebound");
-  }
-  return { lines, seg, marks, n, ball: held?.side ?? last?.side ?? null };
-}
-
-/** One player on the court: his name and his points tonight. It lights when he is in the play. */
-function PlayerTag({ s, slot, line, mark, color, at: place }: { s: Stint; slot: number; line: Line | undefined; mark: Mark | undefined; color: string; at: (el: HTMLElement | null) => void }) {
-  const hot = (line?.streak ?? 0) >= 3;
-  const tone =
-    mark === "made" ? "bg-ink text-paper border-ink"
-    : mark === "shooting" ? "bg-sheet border-accent ring-2 ring-accent animate-pulse"
-    : mark === "turnover" ? "bg-paper/90 border-dashed border-ink text-muted"
-    : mark ? "bg-wood border-ink"
-    : "bg-sheet/90 border-[#8d7650]";
-  const [x, y] = TAG_XY[slot];
-  const note = mark && mark !== "made" ? MARK_TEXT[mark] : hot ? `${line!.streak} straight` : null;
-  return (
-    <div className="land absolute w-[27%] min-w-[4.6rem] -translate-x-1/2 -translate-y-1/2" style={{ left: pctX(x), top: pctY(y) }}>
-      <div ref={place} className={`flex items-baseline justify-between gap-1.5 border px-1.5 py-1 transition-colors duration-200 ${tone}`} style={{ boxShadow: `inset 3px 0 0 ${color}` }}>
-        <span className="truncate pl-1 font-serif text-[0.86rem] leading-tight sm:text-[0.95rem]">{lastName(s.player.name)}</span>
-        <span className="num text-[1rem] leading-none sm:text-[1.15rem]">{line?.pts ?? 0}</span>
-      </div>
-      {note && (
-        <div className={`label absolute left-1/2 top-full mt-0.5 -translate-x-1/2 whitespace-nowrap px-1 text-[0.68rem] ${mark === "shooting" || (!mark && hot) ? "bg-accent text-paper" : "bg-ink/80 text-paper"}`}>
-          {note}
-        </div>
-      )}
-    </div>
-  );
-}
-
-type Pt = { x: number; y: number };
-/** Where playback is, so the ball can be timed: the pacing map, the position in it (ms), real ms per playback ms, and whether it is paused. */
+/** Where playback is: the pacing map, the position in it (ms), real ms per playback ms, and whether it is paused. */
 export interface Clock { tl: Timeline; ms: number; speed: number; paused?: boolean }
 
 /**
- * The ball. It is illustration, not simulation. On each play it finishes the last one (through the hoop, or
- * off the rim to the rebounder) and then travels the next one (to the passer, to the shooter, up to that
- * team's rim), timed to arrive as that play lands. During a held shot it hangs above the rim. Off when
- * reduced motion is set.
+ * The width of the court and of whatever is set in a column with it (the caption, Home's headline and strip).
+ * Never so wide that the court is taller than the window leaves room for: court, caption and strip fit one screen.
  */
-function useBall(
-  g: Game, n: number, hold: number | null, clock: Clock | undefined, tags: React.RefObject<Map<string, HTMLElement>>,
-  box: React.RefObject<HTMLDivElement | null>, hoops: React.RefObject<(HTMLDivElement | null)[]>, ball: React.RefObject<HTMLDivElement | null>,
-) {
-  const anim = useRef<Animation | null>(null);
-  const clockRef = useRef(clock);
-  useEffect(() => {
-    clockRef.current = clock;
-  });
-  useEffect(() => {
-    const c = clockRef.current;
-    const b = ball.current, o = box.current?.getBoundingClientRect();
-    if (!c || !b || !o || window.matchMedia("(prefers-reduced-motion: reduce)").matches) return;
-    const plays = g.result.plays;
-    const hoop = (side: number): Pt | null => {
-      const h = hoops.current?.[side]?.getBoundingClientRect();
-      return h ? { x: h.left + h.width / 2 - o.left, y: h.top + h.height / 2 - o.top } : null;
-    };
-    const tag = (side: number, id: string | undefined): Pt | null => {
-      const r = id ? tags.current?.get(`${side}:${id}`)?.getBoundingClientRect() : null;
-      return r ? { x: r.left + r.width / 2 - o.left, y: r.top + r.height / 2 - o.top } : null;
-    };
-    const isShot = (p: Play) => p.kind !== "tov";
-    // the path as legs: where to, how long it takes, and whether the ball is visible on arrival
-    const legs: { to: Pt; ms: number; show: boolean; ease?: string }[] = [];
-    let from: Pt | null = null;
+export const COURT_COLUMN: React.CSSProperties = { maxWidth: "min(70rem, max(34rem, calc((100vh - 21rem) * 1.88)))" };
 
-    if (hold != null) {
-      // the shot is in the air: rise from wherever the ball is to just above the rim, and hang there
-      const H = hoop(plays[hold].side);
-      const r = b.getBoundingClientRect();
-      const shooter = tag(plays[hold].side, plays[hold].by);
-      from = r.width && getComputedStyle(b).opacity !== "0" ? { x: r.left + r.width / 2 - o.left, y: r.top + r.height / 2 - o.top } : shooter;
-      if (H) legs.push({ to: { x: H.x, y: H.y - 22 }, ms: 520, show: true, ease: "ease-out" });
-    } else {
-      const last = n > 0 ? plays[n - 1] : null;
-      const next = plays[n] ?? null;
-      const gap = next ? Math.max(0, (c.tl.playMs[n] - c.ms) * c.speed) : 600;
-      let used = 0;
-      // finish the play that just landed
-      const HL = last && isShot(last) ? hoop(last.side) : null;
-      if (last && HL) {
-        from = HL;
-        const tail = Math.min(280, gap * 0.3);
-        if (last.pts > 0) legs.push({ to: { x: HL.x, y: HL.y + 18 }, ms: tail, show: false, ease: "ease-in" });
-        else {
-          const reb = last.reb ? tag(last.oreb ? last.side : 1 - last.side, last.reb) : null;
-          legs.push({ to: reb ?? { x: HL.x + 24, y: HL.y - 12 }, ms: tail, show: !!reb, ease: "ease-out" });
-        }
-        used = tail;
-      }
-      // travel the next one, arriving as it lands
-      if (next) {
-        const left = gap - used;
-        const shooter = tag(next.side, next.by);
-        const passer = next.ast ? tag(next.side, next.ast) : null;
-        const HN = isShot(next) ? hoop(next.side) : null;
-        if (shooter && left > 140) {
-          const first = passer ?? shooter;
-          if (!from) from = first;
-          const parts = (passer ? 2 : 1) + (HN ? 2 : 0);
-          const each = left / parts;
-          legs.push({ to: first, ms: each, show: true });
-          if (passer) legs.push({ to: shooter, ms: each, show: true });
-          if (HN) {
-            legs.push({ to: { x: (shooter.x + HN.x) / 2, y: Math.min(shooter.y, HN.y) - 26 }, ms: each, show: true, ease: "ease-out" });
-            legs.push({ to: HN, ms: each, show: true, ease: "ease-in" });
-          }
-        } else if (shooter) {
-          if (!from) from = shooter;
-          legs.push({ to: HN ?? shooter, ms: Math.max(60, left), show: true });
-        }
-      }
-    }
-    if (!from || !legs.length) return;
-    const total = legs.reduce((t, l) => t + l.ms, 0) || 1;
-    const frames: Keyframe[] = [{ transform: `translate(${from.x}px, ${from.y}px)`, opacity: 1, offset: 0 }];
-    let acc = 0;
-    legs.forEach((l, i) => {
-      acc += l.ms;
-      frames[frames.length - 1].easing = l.ease ?? "linear";
-      frames.push({ transform: `translate(${l.to.x}px, ${l.to.y}px)`, opacity: l.show ? 1 : 0, offset: i === legs.length - 1 ? 1 : Math.min(1, acc / total) });
-    });
-    anim.current?.cancel();
-    anim.current = b.animate(frames, { duration: Math.max(60, total), fill: "forwards" });
-    if (c.paused) anim.current.pause();
-    // n and hold are what change; the clock is read through a ref so a tick alone does not restart the ball
-  }, [g, n, hold, tags, box, hoops, ball]);
-  const paused = !!clock?.paused;
-  useEffect(() => {
-    if (paused) anim.current?.pause();
-    else if (anim.current?.playState === "paused") anim.current.play();
-  }, [paused]);
-  useEffect(() => () => anim.current?.cancel(), []);
+/** Shots left on the floor while a game plays: the newest few, fading. */
+const RECENT_SHOTS = 7;
+/** The furthest the court runs ahead of the last clock tick it was given, in real ms. */
+const MAX_AHEAD_MS = 600;
+
+/** How far apart two colours are, 0 to about 440: the distance between them as RGB. */
+function apart(a: string, b: string): number {
+  const rgb = (c: string) => {
+    const h = c.replace("#", "");
+    const v = h.length === 3 ? h.split("").map((x) => x + x).join("") : h;
+    return [0, 2, 4].map((i) => parseInt(v.slice(i, i + 2), 16) || 0);
+  };
+  const [x, y] = [rgb(a), rgb(b)];
+  return Math.hypot(x[0] - y[0], x[1] - y[1], x[2] - y[2]);
+}
+/**
+ * The colour each side is drawn in, [home, away]. The home team wears its first colour; the away team wears its
+ * own first colour unless the two would be hard to tell apart (two red teams), then its second, then plain ink.
+ */
+export function kits(L: League, g: Game): [string, string] {
+  const H = L.teamById.get(g.home)!, A = L.teamById.get(g.away)!;
+  const CLASH = 110;
+  const wood = "#e7d6b0";
+  const ok = (c: string) => apart(c, H.c1) >= CLASH && apart(c, wood) >= 70;
+  return [H.c1, ok(A.c1) ? A.c1 : ok(A.c2) ? A.c2 : apart("#17150f", H.c1) >= CLASH ? "#17150f" : "#f6f1e4"];
 }
 
-/** The band that crosses the courts on a moment (lib/moments.ts). */
+/** The band along the court's bottom edge on a moment (lib/moments.ts): under the play, not over it. */
 function MomentBanner({ L, g, m }: { L: League; g: Game; m: Placed }) {
   const team = m.side != null ? L.teamById.get(m.side === 0 ? g.home : g.away) : null;
   return (
-    <div key={`${m.play}-${m.kind}`} className="moment pointer-events-none absolute inset-x-0 top-1/2 z-10 -translate-y-1/2 border-y-2 border-ink bg-sheet/95 px-4 py-2.5 text-center shadow-[0_6px_0_rgba(23,21,15,0.12)]"
+    <div key={`${m.play}-${m.kind}`} className="moment pointer-events-none absolute inset-x-0 bottom-0 z-20 border-t-2 border-ink bg-sheet/95 px-4 py-1.5 text-center"
       style={team ? { borderColor: team.c1 } : undefined} role="status">
-      <div className="kicker">{MOMENT_LABEL[m.kind]}</div>
-      <div className="display mt-1 text-[1.5rem] leading-[1.05] md:text-[2.1rem]">{m.title}</div>
-      <div className="num mt-1 text-[0.8rem] text-ink-2">{m.sub}</div>
+      <span className="kicker mr-3">{MOMENT_LABEL[m.kind]}</span>
+      <span className="display text-[1.1rem] leading-[1.05] md:text-[1.5rem]">{m.title}</span>
+      <span className="num ml-3 hidden text-[0.8rem] text-ink-2 sm:inline">{m.sub}</span>
     </div>
   );
 }
 
 /**
- * `settled`: the game is over, so the courts hold the whole shot chart, no tag is marked and there is no ball.
- * `moment`: the banner to show across the courts, if one is up.
+ * `mode`
+ *   play   the game in motion, driven by `clock`
+ *   final  the game is over: both fives stand at the end they attacked, with their points and every shot
+ *   intro  the game has not started: both fives stand at their ends
+ * `compact` is the court as a supporting picture beside the play card (components/stage.tsx): it fills its column,
+ * and only the player in the play is named.
+ * `bug` is drawn over the top edge of the court (the score); `moment` is the banner across it, if one is up.
  */
-export function CourtFloor({ L, g, t, hold, settled = false, clock, moment }: {
-  L: League; g: Game; t: number; hold: number | null; settled?: boolean; clock?: Clock; moment?: Placed | null;
+export function CourtFloor({ L, g, mode = "play", clock, moment, bug, note = true, compact = false }: {
+  L: League; g: Game; mode?: "play" | "final" | "intro"; clock?: Clock; moment?: Placed | null; bug?: React.ReactNode; note?: boolean; compact?: boolean;
 }) {
   const lineups = useMemo<[Stint[][], Stint[][]]>(() => [rotation(L.rosters.get(g.home)!), rotation(L.rosters.get(g.away)!)], [L, g]);
+  const ch = useMemo(() => choreo(g, lineups), [g, lineups]);
   const spots = useMemo(() => shotSpots(g), [g]);
-  const { lines, seg, marks, n, ball } = floorAt(g, lineups, t, hold);
-  const tags = useRef(new Map<string, HTMLElement>());
-  const boxEl = useRef<HTMLDivElement>(null);
-  const hoopEls = useRef<(HTMLDivElement | null)[]>([null, null]);
-  const ballEl = useRef<HTMLDivElement>(null);
-  useBall(g, n, hold, settled ? undefined : clock, tags, boxEl, hoopEls, ballEl);
+  const still = useMemo(() => standing(), []);
+  const kit = useMemo(() => kits(L, g), [L, g]);
+  const playing = mode === "play" && !!clock;
+  const plays = g.result.plays;
+  const n = mode === "final" ? plays.length : playing ? landed(clock.tl, clock.ms) : 0;
+  const seg = mode === "final" ? 7 : n < plays.length ? plays[n].seg : plays.length ? plays[plays.length - 1].seg : 0;
 
-  const court = (side: 0 | 1) => {
-    const id = side === 0 ? g.home : g.away;
-    const team = L.teamById.get(id)!;
-    let made = 0, tried = 0, threes = 0;
-    const dots = [];
-    for (let k = 0; k < n; k++) {
-      const s = spots[k];
-      if (!s || s.side !== side) continue;
-      tried++;
-      if (s.made) { made++; if (s.three) threes++; }
-      const fresh = !settled && k === n - 1;
-      dots.push(
-        s.made
-          ? <circle key={k} cx={s.x} cy={s.y} r={fresh ? 8 : 5.5} fill={team.c1} stroke="var(--ink)" strokeWidth="1.2" opacity={fresh ? 1 : 0.82} className={fresh ? "shot-new" : undefined} />
-          : <path key={k} d={`M${s.x - 4.5} ${s.y - 4.5}l9 9m0 -9l-9 9`} stroke={fresh ? "var(--ink)" : "#7b6a4c"} strokeWidth={fresh ? 2.2 : 1.4} fill="none" className={fresh ? "shot-new" : undefined} />,
-      );
+  // points so far, keyed by marker (the same player-season can be on both teams)
+  const pts = new Map<string, number>();
+  for (let k = 0; k < n; k++) pts.set(`${plays[k].side}:${plays[k].by}`, (pts.get(`${plays[k].side}:${plays[k].by}`) ?? 0) + plays[k].pts);
+
+  const box = useRef<HTMLDivElement>(null);
+  const els = useRef<(HTMLDivElement | null)[]>([]);
+  const ballEl = useRef<HTMLDivElement>(null);
+  const shadowEl = useRef<HTMLDivElement>(null);
+  const size = useRef({ w: 0, h: 0 });
+  const focus = useRef(-1);
+  const redraw = useRef<() => void>(() => {});
+  const clockRef = useRef<{ c: Clock | undefined; perf: number }>({ c: clock, perf: 0 });
+  useEffect(() => {
+    clockRef.current = { c: clock, perf: performance.now() };
+  });
+
+  useEffect(() => {
+    const el = box.current;
+    if (!el) return;
+    const place = (sc: Pick<Scene, "pos" | "ball" | "focus">) => {
+      const kx = size.current.w / COURT_W, ky = size.current.h / COURT_H;
+      for (let i = 0; i < 10; i++) {
+        const m = els.current[i];
+        if (m) m.style.transform = `translate(${(sc.pos[i].x * kx).toFixed(1)}px, ${(sc.pos[i].y * ky).toFixed(1)}px)`;
+      }
+      if (sc.focus !== focus.current) {
+        els.current[focus.current]?.removeAttribute("data-on");
+        els.current[sc.focus]?.setAttribute("data-on", "1");
+        focus.current = sc.focus;
+      }
+      const b = ballEl.current, s = shadowEl.current;
+      if (b && s) {
+        const x = sc.ball.x * kx, y = sc.ball.y * ky;
+        b.style.opacity = s.style.opacity = sc.ball.show ? "1" : "0";
+        b.style.transform = `translate(${x.toFixed(1)}px, ${(y - sc.ball.h * 34).toFixed(1)}px) scale(${(1 + sc.ball.h * 0.5).toFixed(2)})`;
+        s.style.transform = `translate(${x.toFixed(1)}px, ${y.toFixed(1)}px) scale(${(1 - sc.ball.h * 0.35).toFixed(2)})`;
+      }
+    };
+    const draw = () => {
+      const { c, perf } = clockRef.current;
+      if (!playing || !c) return place({ pos: still, ball: { x: 0, y: 0, h: 0, show: false }, focus: -1 });
+      const ahead = c.paused ? 0 : Math.min(MAX_AHEAD_MS, performance.now() - perf) / c.speed;
+      place(sceneAt(ch, c.tl, c.ms + ahead, c.speed));
+    };
+    const measure = () => {
+      size.current = { w: el.clientWidth, h: el.clientHeight };
+      draw();
+    };
+    const ro = new ResizeObserver(measure);
+    ro.observe(el);
+    measure();
+    // with reduced motion the court is drawn once per clock tick (below) instead of every frame
+    const calm = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+    let raf = 0;
+    if (playing && !calm) {
+      const loop = () => {
+        draw();
+        raf = requestAnimationFrame(loop);
+      };
+      raf = requestAnimationFrame(loop);
     }
-    return (
-      <div className="min-w-0">
-        <div className="mb-1 flex items-baseline justify-between gap-2">
-          <span className="flex items-center gap-2">
-            <TeamTag L={L} id={id} size="sm" link={false} />
-            {ball === side && !settled && <span className="label inline-flex items-center gap-1 text-[0.68rem] text-accent"><span className="inline-block h-1.5 w-1.5 rounded-full bg-accent" aria-hidden="true" />ball</span>}
-          </span>
-          <span className="num text-[0.72rem] text-muted">{made}/{tried} FG · {threes} threes</span>
-        </div>
-        <div className="relative w-full overflow-hidden border border-[#b49a6a]" style={{ aspectRatio: `500 / ${COURT_DEPTH}` }}>
-          <CourtSvg depth={COURT_DEPTH} />
-          <svg viewBox={`0 0 500 ${COURT_DEPTH}`} preserveAspectRatio="none" className="absolute inset-0 h-full w-full" aria-hidden="true">{dots}</svg>
-          <div ref={(el) => { hoopEls.current[side] = el; }} className="absolute h-1 w-1" style={{ left: pctX(HOOP.x), top: pctY(HOOP.y) }} aria-hidden="true" />
-          {lineups[side][seg].map((s, slot) => (
-            <PlayerTag key={s.id} s={s} slot={slot} line={lines.get(`${side}:${s.id}`)} mark={settled ? undefined : marks.get(`${side}:${s.id}`)} color={team.c1}
-              at={(el) => { if (el) tags.current.set(`${side}:${s.id}`, el); else tags.current.delete(`${side}:${s.id}`); }} />
-          ))}
-        </div>
-      </div>
-    );
-  };
+    redraw.current = draw;
+    return () => {
+      ro.disconnect();
+      cancelAnimationFrame(raf);
+    };
+  }, [ch, still, playing]);
+  // a tick with no frame loop running (reduced motion, or a paused replay being dragged) still moves the court
+  useEffect(() => {
+    redraw.current();
+  }, [clock?.ms, mode]);
+
+  const marks = [];
+  for (let k = mode === "final" ? 0 : Math.max(0, n - 40); k < n; k++) {
+    const s = spots[k];
+    if (!s) continue;
+    marks.push({ k, s });
+  }
+  const shown = mode === "final" ? marks : marks.slice(-RECENT_SHOTS);
+
   return (
-    <div className="mx-auto max-w-[62rem]">
-      <div ref={boxEl} className="relative grid grid-cols-1 gap-3 sm:grid-cols-2">
-        {court(1)}
-        {court(0)}
-        {moment && !settled && <MomentBanner L={L} g={g} m={moment} />}
-        {!settled && <div ref={ballEl} className="pointer-events-none absolute left-0 top-0 z-[5] -ml-[7px] -mt-[7px] h-3.5 w-3.5 rounded-full border border-ink bg-[#c8641e] opacity-0 shadow-sm" aria-hidden="true" />}
+    <div className="@container relative mx-auto w-full" style={compact ? undefined : COURT_COLUMN}>
+      {/* the score sits on the court's top edge when the court is wide enough to spare the room, and above it when not */}
+      {bug && <div className="pointer-events-none z-10 flex justify-center @3xl:absolute @3xl:inset-x-0 @3xl:top-0">{bug}</div>}
+      <div ref={box} className="relative w-full overflow-hidden border border-[#b49a6a]" style={{ aspectRatio: `${COURT_W} / ${COURT_H}` }} data-mode={mode}>
+        <FullCourtSvg />
+        <svg viewBox={`0 0 ${COURT_W} ${COURT_H}`} preserveAspectRatio="none" className="absolute inset-0 h-full w-full" aria-hidden="true">
+          {shown.map(({ k, s }, i) => {
+            const p = toFull(s.side, s.x, s.y);
+            const fresh = mode === "play" && k === n - 1;
+            const fade = mode === "final" ? 0.82 : 0.25 + 0.6 * ((i + 1) / shown.length);
+            const c = kit[s.side];
+            return s.made
+              ? <circle key={k} cx={p.x} cy={p.y} r={fresh ? 6.5 : 5} fill="none" stroke={c} strokeWidth={fresh ? 3.4 : 2.6} opacity={fade} className={fresh ? "shot-new" : undefined} />
+              : <path key={k} d={`M${p.x - 4.5} ${p.y - 4.5}l9 9m0 -9l-9 9`} stroke={fresh ? "var(--ink)" : "#7b6a4c"} strokeWidth={fresh ? 2.2 : 1.5} fill="none" opacity={fade} className={fresh ? "shot-new" : undefined} />;
+          })}
+        </svg>
+        {[0, 1].map((side) => {
+          return lineups[side][seg].map((s, slot) => (
+            <div key={marker(side, slot)} ref={(el) => { els.current[marker(side, slot)] = el; }} className="player group pointer-events-none absolute left-0 top-0 z-[5] data-[on]:z-[8]">
+              <div className="absolute h-[14px] w-[14px] -translate-x-1/2 -translate-y-1/2 rounded-full border-2 border-ink transition-transform duration-150 group-data-[on]:scale-[1.35] sm:h-[18px] sm:w-[18px]"
+                style={{ background: kit[side] }} />
+              <div className={`absolute left-0 top-[9px] -translate-x-1/2 whitespace-nowrap px-1 font-serif text-[0.72rem] leading-[1.25] sm:top-[12px] sm:text-[0.8rem] ${mode === "play" ? `hidden bg-sheet/80 group-data-[on]:block group-data-[on]:bg-ink group-data-[on]:text-paper ${compact ? "" : "sm:block"}` : "bg-sheet/90"}`}>
+                {lastName(s.player.name)}
+                <span className={`num ml-1.5 ${mode === "final" ? "" : mode === "play" ? "hidden group-data-[on]:inline" : "hidden"}`}>{pts.get(`${side}:${s.id}`) ?? 0}</span>
+              </div>
+            </div>
+          ));
+        })}
+        <div ref={shadowEl} className="pointer-events-none absolute left-0 top-0 z-[6] -ml-[5px] -mt-[2px] h-[5px] w-[10px] rounded-[50%] bg-ink/30 opacity-0" aria-hidden="true" />
+        <div ref={ballEl} className="pointer-events-none absolute left-0 top-0 z-[9] -ml-[6px] -mt-[6px] h-3 w-3 rounded-full border border-ink bg-[#c8641e] opacity-0 shadow-sm" aria-hidden="true" />
+        {moment && mode === "play" && <MomentBanner L={L} g={g} m={moment} />}
       </div>
-      <p className="mt-1.5 text-[0.75rem] italic text-muted">
-        {settled ? "Every shot of the game, with the closing five and their points." : "The five on the floor for each side, and every shot so far."} A dot is a make, a cross a miss.
-        Where a shot is drawn is illustration: the simulation records who shot and from what range, not the spot.
-      </p>
+      {note && (
+        <p className="mt-1.5 text-[0.75rem] italic text-muted">
+          {mode === "final" ? "Every shot of the game, and the closing fives with their points. A ring is a make, a cross a miss. " : ""}
+          Where players stand and shots are drawn is illustration: the simulation records who shot, from what range, who passed and who rebounded, not the spot.
+        </p>
+      )}
     </div>
   );
 }

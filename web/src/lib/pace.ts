@@ -155,3 +155,75 @@ export const liveSecond = (L: League, g: Game, now: number) => {
   const tl = timeline(L, g);
   return at(tl, liveMs(tl, g, now)).t;
 };
+
+// ---------------------------------------------------------------- watching at full pace, and the highlights
+/**
+ * How long a game takes when it is watched properly, in real ms: about what a live cup game takes on a full
+ * day. The court (lib/choreo.ts) acts a possession out in real time, so a replay at the pace of the old
+ * one-minute playback would leave no time for anyone to move.
+ */
+export const WATCH_MS = 8 * 60_000;
+/** Real ms per playback ms at that pace. */
+export const watchScale = (tl: Timeline) => WATCH_MS / tl.total;
+
+/** A stretch of a finished game worth showing again: the plays `first` to `last` of result.plays. */
+export interface Clip { first: number; last: number; label: string; title: string; sub: string }
+const CLIP_PLAYS = 3;
+/** Real ms: the longest a clip runs, and how long it rests on its last play. */
+const CLIP_MAX_MS = 7000;
+const CLIP_TAIL_MS = 1100;
+const MAX_CLIPS = 5;
+
+const clipCache = new WeakMap<Game, Clip[]>();
+
+/**
+ * Up to five clips of a finished game, in order: its weightiest moments (lib/moments.ts: a lead changing hands
+ * late, a run, a hot hand) and the last basket. Unlike a moment, a reel is made after the final, so it may
+ * choose with the whole game in view.
+ */
+export function highlights(L: League, g: Game): Clip[] {
+  const hit = clipCache.get(g);
+  if (hit) return hit;
+  const plays = g.result.plays;
+  const tl = timeline(L, g);
+  const weight = (m: Placed) =>
+    m.kind === "lead" ? (m.t > REGULATION_SECONDS - 720 ? 4 : 1.5) : m.kind === "run" ? 2 + (parseInt(m.title, 10) || 0) / 20 : m.kind === "hot" ? 1 : 0;
+  const picked = tl.moments.filter((m) => weight(m) > 0).sort((a, b) => weight(b) - weight(a) || b.t - a.t);
+  const label: Record<Moment["kind"], string> = { quarter: "The break", run: "A run", lead: "Lead change", hot: "Heating up" };
+  const out: Clip[] = [];
+  const clear = (k: number) => out.every((c) => Math.abs(c.last - k) > CLIP_PLAYS);
+  let lastScore = plays.length - 1;
+  while (lastScore > 0 && plays[lastScore].pts === 0) lastScore--;
+  for (const m of picked) {
+    if (out.length >= MAX_CLIPS - 1) break;
+    if (clear(m.play) && Math.abs(lastScore - m.play) > CLIP_PLAYS) out.push({ first: Math.max(0, m.play - CLIP_PLAYS + 1), last: m.play, label: label[m.kind], title: m.title, sub: m.sub });
+  }
+  if (plays.length) {
+    const p = plays[lastScore];
+    const hi = Math.max(p.home, p.away), lo = Math.min(p.home, p.away);
+    out.push({ first: Math.max(0, lastScore - CLIP_PLAYS + 1), last: lastScore, label: "The last basket", title: `${hi}–${lo}`, sub: g.result.overtimes ? "After overtime" : "Final" });
+  }
+  out.sort((a, b) => a.last - b.last);
+  clipCache.set(g, out);
+  return out;
+}
+
+/** The playback stretch a clip covers, and how long it runs in real ms at `scale` (real ms per playback ms). */
+function clipSpan(tl: Timeline, c: Clip, scale: number) {
+  const to = tl.playMs[c.last];
+  const from = Math.max(c.first > 0 ? tl.playMs[c.first - 1] : 0, to - CLIP_MAX_MS / scale);
+  return { from, to, real: (to - from) * scale + CLIP_TAIL_MS };
+}
+/** How long the whole reel runs, in real ms. */
+export const reelMs = (tl: Timeline, clips: Clip[], scale: number) => clips.reduce((t, c) => t + clipSpan(tl, c, scale).real, 0);
+
+/** Where the reel is `elapsed` real ms in: which clip, and the playback position to draw. Null once it is over. */
+export function highlightAt(tl: Timeline, clips: Clip[], elapsed: number, scale: number): { clip: number; ms: number } | null {
+  let left = Math.max(0, elapsed);
+  for (let i = 0; i < clips.length; i++) {
+    const { from, to, real } = clipSpan(tl, clips[i], scale);
+    if (left < real) return { clip: i, ms: Math.min(to, from + left / scale) };
+    left -= real;
+  }
+  return null;
+}

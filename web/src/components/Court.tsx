@@ -10,16 +10,10 @@ export const SLOT_XY: [number, number][] = [
   [27, 24], // C  — left block
 ];
 
-/** `depth` crops the court from half court up: 470 is the whole half, the replay shows less (lib/shots.ts). */
-export function CourtSvg({ tint = "var(--wood)", line = "var(--wood-line)", depth = 470 }: { tint?: string; line?: string; depth?: number }) {
+/** The lines of one half court, basket at the top, in 500 × 470 units. */
+function HalfLines() {
   return (
-    <svg viewBox={`0 0 500 ${depth}`} className="absolute inset-0 h-full w-full" aria-hidden preserveAspectRatio="none">
-      <rect x="0" y="0" width="500" height="470" fill={tint} />
-      {/* floorboards */}
-      {Array.from({ length: 24 }).map((_, i) => (
-        <line key={i} x1={i * 21} y1="0" x2={i * 21} y2="470" stroke={line} strokeOpacity="0.12" strokeWidth="1" />
-      ))}
-      <g fill="none" stroke={line} strokeWidth="2.2">
+    <>
         <rect x="1" y="1" width="498" height="468" />
         {/* lane 16ft wide, 19ft deep */}
         <rect x="170" y="0" width="160" height="190" fill="#e2d0a8" fillOpacity="0.55" />
@@ -34,7 +28,39 @@ export function CourtSvg({ tint = "var(--wood)", line = "var(--wood-line)", dept
         <path d="M 30 0 L 30 140 A 237.5 237.5 0 0 0 470 140 L 470 0" />
         {/* half-court circle */}
         <path d="M 190 470 A 60 60 0 0 1 310 470" />
+    </>
+  );
+}
+
+/**
+ * The whole court, 94 ft × 50 ft in 940 × 500 units, baskets left and right: the two halves above, turned on
+ * their sides. Points are placed on it by toFull() in lib/choreo.ts.
+ */
+export function FullCourtSvg({ tint = "var(--wood)", line = "var(--wood-line)" }: { tint?: string; line?: string }) {
+  return (
+    <svg viewBox="0 0 940 500" className="absolute inset-0 h-full w-full" aria-hidden preserveAspectRatio="none">
+      <rect x="0" y="0" width="940" height="500" fill={tint} />
+      {Array.from({ length: 24 }).map((_, i) => (
+        <line key={i} x1="0" y1={i * 21} x2="940" y2={i * 21} stroke={line} strokeOpacity="0.12" strokeWidth="1" />
+      ))}
+      <g fill="none" stroke={line} strokeWidth="2.2">
+        <g transform="matrix(0,-1,1,0,0,500)"><HalfLines /></g>
+        <g transform="matrix(0,1,-1,0,940,0)"><HalfLines /></g>
       </g>
+    </svg>
+  );
+}
+
+/** `depth` crops the court from half court up: 470 is the whole half, the replay shows less (lib/shots.ts). */
+export function CourtSvg({ tint = "var(--wood)", line = "var(--wood-line)", depth = 470 }: { tint?: string; line?: string; depth?: number }) {
+  return (
+    <svg viewBox={`0 0 500 ${depth}`} className="absolute inset-0 h-full w-full" aria-hidden preserveAspectRatio="none">
+      <rect x="0" y="0" width="500" height="470" fill={tint} />
+      {/* floorboards */}
+      {Array.from({ length: 24 }).map((_, i) => (
+        <line key={i} x1={i * 21} y1="0" x2={i * 21} y2="470" stroke={line} strokeOpacity="0.12" strokeWidth="1" />
+      ))}
+      <g fill="none" stroke={line} strokeWidth="2.2"><HalfLines /></g>
     </svg>
   );
 }

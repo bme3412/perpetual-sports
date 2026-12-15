@@ -2,8 +2,9 @@
 // The portraits themselves are grayscale files at /faces/<player id>.webp, tinted where they are drawn.
 import { useSyncExternalStore } from "react";
 
-/** a: author · l: licence · u: the photo's page on Wikimedia Commons */
-export interface FaceCredit { a: string; l: string; u: string }
+/** a: author · l: licence · u: the photo's page on Wikimedia Commons · s: 1 when the portrait is the abstract
+ *  four-tone cut · x: 1 when the photo is not free (an NBA.com headshot), so it must not be credited as if it were */
+export interface FaceCredit { a: string; l: string; u: string; s?: 1; x?: 1 }
 export type Faces = Map<string, FaceCredit>;
 
 let faces: Faces | null = null;
