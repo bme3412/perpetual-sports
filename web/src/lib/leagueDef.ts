@@ -100,12 +100,20 @@ function hashColor(id: string): [string, string] {
   return PALETTE[(h >>> 0) % PALETTE.length];
 }
 
-/** A real team's rotation: the twelve who played most, the top five placed PG..C by listed position where possible. */
+/**
+ * A real team's rotation: the twelve who played most. The starters are the five who started the most games, where
+ * games started were recorded for the whole rotation (from 1981-82); before that, the five who played most. They are
+ * placed PG..C by listed position where possible, and the bench follows in order of minutes.
+ */
 export function seasonRoster(stints: Stint[]): Stint[] {
   const minutes = (s: Stint) => (s.mpg ?? 0) * (s.g ?? 0);
-  const twelve = [...stints].sort((a, b) => minutes(b) - minutes(a) || (a.id < b.id ? -1 : 1)).slice(0, LEAGUE_ROSTER_SIZE);
-  if (twelve.length < 5) return twelve;
-  // starters: the top five by minutes, each in his listed position if it is free
+  const byMinutes = [...stints].sort((a, b) => minutes(b) - minutes(a) || (a.id < b.id ? -1 : 1)).slice(0, LEAGUE_ROSTER_SIZE);
+  if (byMinutes.length < 5) return byMinutes;
+  const started = byMinutes.every((s) => s.gs != null)
+    ? [...byMinutes].sort((a, b) => b.gs! - a.gs! || minutes(b) - minutes(a) || (a.id < b.id ? -1 : 1)).slice(0, 5)
+    : byMinutes.slice(0, 5);
+  const twelve = [...started, ...byMinutes.filter((s) => !started.includes(s))];
+  // starters: each in his listed position if it is free
   const slots: (Stint | null)[] = [null, null, null, null, null];
   const loose: Stint[] = [];
   for (const s of twelve.slice(0, 5)) {
