@@ -9,7 +9,7 @@ const barlow = Barlow_Condensed({ variable: "--font-barlow", subsets: ["latin", 
 const plex = IBM_Plex_Mono({ variable: "--font-plex-mono", subsets: ["latin", "latin-ext"], weight: ["400", "500", "600"] });
 
 export const metadata: Metadata = {
-  title: "The Roster Almanac — Historical NBA Roster Lab",
+  title: "Perpetual Sports — Historical NBA Roster Lab",
   description: "Build, compare and stress-test fantasy rosters from every season of NBA history.",
 };
 

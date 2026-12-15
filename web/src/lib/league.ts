@@ -1,22 +1,31 @@
-// The All-Time League: a perpetual simulated league with no backend. Every schedule, game and standing is a
-// pure function of league.json + the clock, so every browser sees the same league, and it advances on its own.
+// The Daily Cup: a perpetual knockout with no backend and a court that never goes dark. Every 24 hours is a
+// new cup: up to 128 teams drawn from the pool (lib/leagueDef.ts) by that day's theme, single elimination,
+// games back to back, a champion crowned as the day ends. Every field, bracket, tip-off and result is a pure
+// function of pool.json + the clock, so every browser sees the same cup, and it advances on its own.
 //
-// Season layout (114 game days; at four game days a real day, a season takes about four weeks):
-//   days 0-81    regular season, every team plays once per game day (82 games, 41 at home)
-//   days 82-109  playoffs: top eight per conference, four best-of-seven rounds, each round on seven fixed days
-//   days 110-113 offseason (champion recap)
+//   day % 7   0 Great Seasons · 1 Franchise Decades · 2 College Alumni · 3 Great Seasons
+//             4 Franchise Decades · 5 College Alumni · 6 the Open Cup (the week's champions, the all-time
+//             franchises and the themed rosters)
+//
+// A cup is always a 128-slot bracket; a smaller field gives its top seeds byes. The day's games are spread
+// evenly over the 24 hours: each has a slot, plays live for LIVE_SHARE of it, and the rest is the break.
+// The whole cup is computed up front, but callers must only show what the clock has revealed: use
+// statusOf / entrants / matchupKnown rather than reading results directly.
 
 import type { Stint, Universe } from "./types";
 import { RULE_SETS } from "./matchup";
-import type { LeagueDef, LeagueTeam } from "./leagueDef";
-import { hashSeed, rng, simulateGame, type BoxLine, type GameResult } from "./sim";
+import { homeEraOf, rate, type LeagueDef, type LeagueTeam, type TeamKind } from "./leagueDef";
+import { OT_SECONDS, REGULATION_SECONDS, hashSeed, rng, simulateGame, type BoxLine, type GameResult } from "./sim";
 
-export const REG_DAYS = 82;
-export const ROUND_DAYS = 7;
-export const PLAYOFF_ROUNDS = 4;
-export const OFFSEASON_DAYS = 4;
-export const SEASON_DAYS = REG_DAYS + ROUND_DAYS * PLAYOFF_ROUNDS + OFFSEASON_DAYS;
-export const ROUND_NAMES = ["First round", "Conference semifinals", "Conference finals", "Finals"];
+export const DAY_MS = 86_400_000;
+export const SLOTS = 128;
+export const ROUNDS = 7;
+export const ROUND_NAMES = ["Round of 128", "Round of 64", "Round of 32", "Round of 16", "Quarterfinals", "Semifinals", "Final"];
+export const ROUND_GAME = ["Round of 128", "Round of 64", "Round of 32", "Round of 16", "Quarterfinal", "Semifinal", "Final"];
+/** The share of its slot a game is live for; the rest is the break before the next tip-off. */
+export const LIVE_SHARE = 0.72;
+/** How far back history is kept. */
+export const HISTORY_DAYS = 14;
 
 export interface League {
   def: LeagueDef;
@@ -31,468 +40,329 @@ export function makeLeague(def: LeagueDef, U: Universe): League {
   return { def, U, teams: def.teams, teamById: new Map(def.teams.map((t) => [t.id, t])), rosters };
 }
 
-// ---------------------------------------------------------------- clock
-const msPerGameDay = (def: LeagueDef) => 86_400_000 / def.gameDaysPerDay;
-/** Absolute game-day index at time `now`; games of every earlier index are final. */
-export function gameDayAt(def: LeagueDef, now: number): number {
-  return Math.floor((now - Date.parse(def.epoch)) / msPerGameDay(def));
-}
-export const timeOfGameDay = (def: LeagueDef, g: number) => Date.parse(def.epoch) + g * msPerGameDay(def);
-export const seasonOf = (g: number) => Math.floor(g / SEASON_DAYS) + 1;
-export const dayInSeason = (g: number) => ((g % SEASON_DAYS) + SEASON_DAYS) % SEASON_DAYS;
-export const absDay = (season: number, day: number) => (season - 1) * SEASON_DAYS + day;
-export type Phase = "regular" | "playoffs" | "offseason";
-export const phaseOf = (day: number): Phase => (day < REG_DAYS ? "regular" : day < REG_DAYS + ROUND_DAYS * PLAYOFF_ROUNDS ? "playoffs" : "offseason");
+// ---------------------------------------------------------------- themes
+export interface Theme { id: "seasons" | "decades" | "colleges" | "open"; title: string; blurb: string; kind: TeamKind | null }
+const THEMES: Record<Theme["id"], Theme> = {
+  seasons: { id: "seasons", title: "Great Seasons", blurb: "Real teams as they were: one season, that year's roster.", kind: "season" },
+  decades: { id: "decades", title: "Franchise Decades", blurb: "Each franchise's best players of a single decade.", kind: "decade" },
+  colleges: { id: "colleges", title: "College Alumni", blurb: "Every college's NBA alumni, as one team.", kind: "college" },
+  open: { id: "open", title: "The Open Cup", blurb: "The week's six champions, the 30 all-time franchises and the themed rosters.", kind: null },
+};
+const ROTA: Theme["id"][] = ["seasons", "decades", "colleges", "seasons", "decades", "colleges", "open"];
+export const themeOf = (day: number): Theme => THEMES[ROTA[((day % 7) + 7) % 7]];
 
-// ---------------------------------------------------------------- regular-season schedule
-export interface ScheduledGame {
-  id: string; // `${season}-${day}-${n}`
-  season: number;
+// ---------------------------------------------------------------- bracket shape
+/** Standard seeded bracket order for `n` slots: 1 v n, then the pairings that keep top seeds apart longest. */
+function bracketOrder(n: number): number[] {
+  let o = [1];
+  while (o.length < n) {
+    const m = o.length * 2 + 1;
+    o = o.flatMap((s) => [s, m - s]);
+  }
+  return o;
+}
+const ORDER = bracketOrder(SLOTS);
+export const matchesIn = (round: number) => (SLOTS / 2) >> round;
+
+// ---------------------------------------------------------------- clock
+export const dayStart = (def: LeagueDef, day: number) => Date.parse(def.epoch) + day * DAY_MS;
+/** The cup in progress at `now` (0-based; before the epoch, day 0 is simply yet to start). */
+export const dayAt = (def: LeagueDef, now: number) => Math.max(0, Math.floor((now - Date.parse(def.epoch)) / DAY_MS));
+
+// ---------------------------------------------------------------- games
+export interface Game {
+  id: string; // `${day}-${round}-${match}` (an exhibition: `x-${seed}`)
   day: number;
-  n: number;
+  round: number;
+  match: number;
+  /** the higher seed hosts, under its own era's rules */
   home: string;
   away: string;
+  homeSeed: number;
+  awaySeed: number;
   era: string;
-  playoff?: { round: number; series: string; game: number };
-}
-
-function shuffle<T>(xs: T[], r: () => number): T[] {
-  const a = [...xs];
-  for (let i = a.length - 1; i > 0; i--) {
-    const j = Math.floor(r() * (i + 1));
-    [a[i], a[j]] = [a[j], a[i]];
-  }
-  return a;
-}
-
-/** Circle-method round robin: n-1 rounds of n/2 unordered pairs. */
-function roundRobin(ids: string[]): [string, string][][] {
-  const n = ids.length;
-  const rot = ids.slice(1);
-  const rounds: [string, string][][] = [];
-  for (let r = 0; r < n - 1; r++) {
-    const circle = [ids[0], ...rot];
-    const pairs: [string, string][] = [];
-    for (let i = 0; i < n / 2; i++) pairs.push([circle[i], circle[n - 1 - i]]);
-    rounds.push(pairs);
-    rot.unshift(rot.pop()!);
-  }
-  return rounds;
-}
-
-/** Orient an even-degree graph's edges along closed walks, so every team gets exactly half its games at home. */
-function balancedHomes(pairs: [string, string][]): Map<number, boolean> {
-  const adj = new Map<string, number[]>();
-  pairs.forEach(([a, b], i) => {
-    (adj.get(a) ?? adj.set(a, []).get(a)!).push(i);
-    (adj.get(b) ?? adj.set(b, []).get(b)!).push(i);
-  });
-  const used = new Set<number>();
-  const firstIsHome = new Map<number, boolean>();
-  for (const start of adj.keys()) {
-    let v = start;
-    for (;;) {
-      const e = adj.get(v)!.find((i) => !used.has(i));
-      if (e == null) break;
-      used.add(e);
-      const [a, b] = pairs[e];
-      firstIsHome.set(e, a === v); // walking out of v: v hosts
-      v = a === v ? b : a;
-    }
-  }
-  return firstIsHome;
-}
-
-const scheduleCache = new Map<string, ScheduledGame[][]>();
-/** The 82 regular-season game days, each with 15 games. */
-export function regularSchedule(L: League, season: number): ScheduledGame[][] {
-  const key = `${L.def.version}:${season}`;
-  const hit = scheduleCache.get(key);
-  if (hit) return hit;
-  const r = rng(hashSeed("schedule", L.def.version, season));
-  const ids = shuffle(L.teams.map((t) => t.id).sort(), r);
-  const rr = roundRobin(ids);
-  // passes one and two: everyone home and away against everyone (58 games, 29 home)
-  const rounds: [string, string][][] = [...rr, ...rr.map((pairs) => pairs.map(([a, b]): [string, string] => [b, a]))];
-  // pass three: 24 rounds of a fresh rotation, homes balanced to 12 each
-  const extra = roundRobin(shuffle(ids, r)).slice(0, REG_DAYS - rounds.length);
-  const flat = extra.flat();
-  const home = balancedHomes(flat);
-  let k = 0;
-  for (const pairs of extra) rounds.push(pairs.map(([a, b]) => (home.get(k++) ? [a, b] : [b, a])));
-  const days = shuffle(rounds, r).map((pairs, day) =>
-    pairs.map(([h, a], n): ScheduledGame => ({ id: `${season}-${day}-${n}`, season, day, n, home: h, away: a, era: L.teamById.get(h)!.homeEra })),
-  );
-  scheduleCache.set(key, days);
-  return days;
-}
-
-// ---------------------------------------------------------------- results
-export interface PlayedGame extends ScheduledGame {
+  /** tip-off and final whistle, ms since the Unix epoch */
+  tip: number;
+  end: number;
   result: GameResult;
   homeScore: number;
   awayScore: number;
   winner: string;
+  loser: string;
 }
 
-export function playGame(L: League, g: ScheduledGame): PlayedGame {
-  const rs = RULE_SETS.find((x) => x.id === g.era)!;
-  const result = simulateGame(L.rosters.get(g.home)!, L.rosters.get(g.away)!, rs, hashSeed("game", L.def.version, L.def.dataVersion, g.id));
-  return { ...g, result, homeScore: result.scoreA, awayScore: result.scoreB, winner: result.scoreA > result.scoreB ? g.home : g.away };
+export interface Tournament {
+  day: number;
+  theme: Theme;
+  start: number;
+  /** ms from one tip-off to the next */
+  slot: number;
+  /** team ids by seed: seeds[0] is the 1 seed */
+  seeds: string[];
+  seedOf: Map<string, number>;
+  /** games by round and match; null is a bye, or a match nobody reached */
+  rounds: (Game | null)[][];
+  /** who comes out of each match, byes included (full knowledge: gate on the clock before showing) */
+  adv: (string | null)[][];
+  /** every game in tip-off order */
+  games: Game[];
+  champion: string;
+  /** set when this is a private copy of the cup with the viewer's own roster in it */
+  wildcard?: { id: string; seed: number };
 }
 
-// ---------------------------------------------------------------- standings
-export interface TeamRecord {
-  id: string;
-  w: number;
-  l: number;
-  hw: number;
-  hl: number;
-  pf: number;
-  pa: number;
-  byEra: Record<string, [number, number]>;
-  results: ("W" | "L")[]; // chronological
-}
-export interface StandingRow extends TeamRecord {
-  pct: number;
-  gb: number;
-  streak: string;
-  last10: string;
-  seed: number; // within conference
+/** Game seconds a game lasts (regulation plus overtimes). */
+export const gameSeconds = (g: Game) => REGULATION_SECONDS + g.result.overtimes * OT_SECONDS;
+/** the two teams' anchors (lib/anchor.ts), home first */
+const edgesOf = (L: League, home: string, away: string): [number, number] => [L.teamById.get(home)?.edge ?? 0, L.teamById.get(away)?.edge ?? 0];
+export const teamRating = (L: League, id: string) => L.teamById.get(id)?.rating ?? 60;
+
+function play(L: League, id: string, day: number, round: number, match: number, a: string, b: string, seedOf: Map<string, number>): Omit<Game, "tip" | "end"> {
+  const [home, away] = seedOf.get(a)! < seedOf.get(b)! ? [a, b] : [b, a];
+  const era = L.teamById.get(home)!.homeEra;
+  const result = simulateGame(L.rosters.get(home)!, L.rosters.get(away)!, RULE_SETS.find((x) => x.id === era)!, hashSeed("game", L.def.version, L.def.dataVersion, id), edgesOf(L, home, away));
+  const homeWon = result.scoreA > result.scoreB;
+  return {
+    id, day, round, match, home, away, homeSeed: seedOf.get(home)!, awaySeed: seedOf.get(away)!, era,
+    result, homeScore: result.scoreA, awayScore: result.scoreB, winner: homeWon ? home : away, loser: homeWon ? away : home,
+  };
 }
 
-function emptyRecord(id: string): TeamRecord {
-  return { id, w: 0, l: 0, hw: 0, hl: 0, pf: 0, pa: 0, byEra: {}, results: [] };
-}
-
-function addGame(recs: Map<string, TeamRecord>, g: PlayedGame) {
-  for (const id of [g.home, g.away]) {
-    const r = recs.get(id)!;
-    const win = g.winner === id;
-    const isHome = id === g.home;
-    if (win) r.w++; else r.l++;
-    if (isHome) { if (win) r.hw++; else r.hl++; }
-    r.pf += isHome ? g.homeScore : g.awayScore;
-    r.pa += isHome ? g.awayScore : g.homeScore;
-    const e = (r.byEra[g.era] ??= [0, 0]);
-    e[win ? 0 : 1]++;
-    r.results.push(win ? "W" : "L");
+/** The day's field, strongest first. A themed day samples its kind (a different draw each time it comes round);
+ *  the Open Cup seats the week's champions, the franchises, the themed rosters, then the week's best other finishers. */
+function fieldFor(L: League, day: number): string[] {
+  const theme = themeOf(day);
+  // the shared cup never contains a guest: `L` may be a league with this browser's own roster added (withGuest)
+  const pool = L.teams.filter((t) => !t.guest);
+  const r = rng(hashSeed("field", L.def.version, day));
+  // a little noise on the rating, so the same teams do not always land on the same seed lines
+  const order = (ids: string[], noise: number) =>
+    ids.map((id) => ({ id, v: teamRating(L, id) + (r() - 0.5) * noise })).sort((a, b) => b.v - a.v || (a.id < b.id ? -1 : 1)).map((x) => x.id);
+  if (theme.kind) {
+    const all = pool.filter((t) => t.kind === theme.kind).map((t) => t.id).sort();
+    // heavy noise picks the field (any strong team can miss a day); light noise then seeds it
+    return order(order(all, 8).slice(0, SLOTS), 1.5);
   }
+  const field = new Set<string>();
+  const week = Array.from({ length: 6 }, (_, i) => day - 6 + i).filter((d) => d >= 0).map((d) => cup(L, d));
+  for (const T of week) field.add(T.champion);
+  for (const t of pool) if (t.kind === "franchise" || t.kind === "themed") field.add(t.id);
+  // then the week's finalists, semifinalists, and so on down, until the bracket is full
+  for (let round = ROUNDS - 1; round >= 0 && field.size < SLOTS; round--)
+    for (const T of week) for (const g of T.rounds[round]) if (g && field.size < SLOTS) field.add(g.loser);
+  return order([...field].sort(), 1.5);
 }
 
-const streakOf = (rs: ("W" | "L")[]) => {
-  if (!rs.length) return "—";
-  const last = rs[rs.length - 1];
-  let n = 0;
-  for (let i = rs.length - 1; i >= 0 && rs[i] === last; i--) n++;
-  return `${last}${n}`;
-};
-
-export function rankConference(L: League, recs: Map<string, TeamRecord>, conf: "East" | "West"): StandingRow[] {
-  const rows = L.teams
-    .filter((t) => t.conf === conf)
-    .map((t) => recs.get(t.id)!)
-    .map((r) => ({ ...r, pct: r.w + r.l ? r.w / (r.w + r.l) : 0 }))
-    .sort((a, b) => b.pct - a.pct || (b.pf - b.pa) - (a.pf - a.pa) || (a.id < b.id ? -1 : 1));
-  const lead = rows[0];
-  return rows.map((r, i) => {
-    const l10 = r.results.slice(-10);
-    return {
-      ...r,
-      gb: ((lead.w - r.w) + (r.l - lead.l)) / 2,
-      streak: streakOf(r.results),
-      last10: `${l10.filter((x) => x === "W").length}-${l10.filter((x) => x === "L").length}`,
-      seed: i + 1,
-    };
+function build(L: League, day: number, seeds: string[], wildcard?: Tournament["wildcard"]): Tournament {
+  const seedOf = new Map(seeds.map((id, i) => [id, i + 1]));
+  const start = dayStart(L.def, day);
+  const rounds: (Game | null)[][] = [];
+  const adv: (string | null)[][] = [];
+  const pending: Omit<Game, "tip" | "end">[] = [];
+  for (let r = 0; r < ROUNDS; r++) {
+    const row: (Omit<Game, "tip" | "end"> | null)[] = [];
+    const out: (string | null)[] = [];
+    for (let m = 0; m < matchesIn(r); m++) {
+      const a = r === 0 ? seeds[ORDER[2 * m] - 1] ?? null : adv[r - 1][2 * m];
+      const b = r === 0 ? seeds[ORDER[2 * m + 1] - 1] ?? null : adv[r - 1][2 * m + 1];
+      if (!a || !b) {
+        row.push(null); // a bye (or, in a small field, a match nobody reached)
+        out.push(a ?? b);
+        continue;
+      }
+      const g = play(L, `${day}-${r}-${m}`, day, r, m, a, b, seedOf);
+      row.push(g);
+      pending.push(g);
+      out.push(g.winner);
+    }
+    rounds.push(row as (Game | null)[]);
+    adv.push(out);
+  }
+  // the timetable: bracket order, round by round, evenly across the day
+  const slot = DAY_MS / pending.length;
+  const games = pending.map((g, k): Game => {
+    const tip = Math.round(start + k * slot);
+    return Object.assign(g, { tip, end: Math.round(tip + slot * LIVE_SHARE) });
   });
+  return { day, theme: themeOf(day), start, slot, seeds, seedOf, rounds, adv, games, champion: adv[ROUNDS - 1][0]!, wildcard };
 }
 
-// ---------------------------------------------------------------- playoffs
-export interface Series {
-  id: string; // `R${round}-${conf}-${slot}`
-  round: number;
-  conf: "East" | "West" | "Finals";
-  high: string; // higher seed (home court)
-  low: string;
-  highSeed: number;
-  lowSeed: number;
-  wins: [number, number]; // [high, low]
-  games: PlayedGame[];
-  winner: string | null;
-}
-const HOME_PATTERN = [true, true, false, false, true, false, true]; // 2-2-1-1-1, true = higher seed hosts
-
-// ---------------------------------------------------------------- season state (memoized, incremental)
-/** The most recent game day of the season that had games (playoff off-days and the offseason have none). */
-export function latestResults(st: SeasonState): PlayedGame[] {
-  for (let d = st.days.length - 1; d >= 0; d--) if (st.days[d].length) return st.days[d];
-  return [];
+const cache = new Map<string, Tournament>();
+/** The cup of `day`, fully played, as everyone sees it. Themed days are independent; an Open Cup needs the six days before it. */
+export function cup(L: League, day: number): Tournament {
+  const key = `${L.def.version}:${L.def.dataVersion}:${day}`;
+  let T = cache.get(key);
+  if (!T) cache.set(key, (T = build(L, day, fieldFor(L, day))));
+  return T;
 }
 
-export interface SeasonState {
-  season: number;
-  daysPlayed: number; // game days of this season that are final
-  days: PlayedGame[][]; // final games by day (index = day; empty once a playoff round's series are all decided, and in the offseason)
-  records: Map<string, TeamRecord>; // regular season only
-  series: Series[];
-  champion: string | null;
-  box: Map<string, { team: string; gp: number; min: number; pts: number; reb: number; ast: number }>; // regular season, by stint id
-}
-
-const stateCache = new Map<string, SeasonState>();
-
-function addBox(st: SeasonState, team: string, lines: BoxLine[]) {
-  for (const b of lines) {
-    const t = st.box.get(b.id) ?? { team, gp: 0, min: 0, pts: 0, reb: 0, ast: 0 };
-    t.gp++;
-    t.min += b.min;
-    t.pts += b.pts;
-    t.reb += b.reb;
-    t.ast += b.ast;
-    st.box.set(b.id, t);
-  }
-}
-
-function seedPlayoffs(L: League, st: SeasonState) {
-  for (const conf of ["East", "West"] as const) {
-    const rows = rankConference(L, st.records, conf).slice(0, 8);
-    // bracket order: 1v8, 4v5, 2v7, 3v6 (winners of adjacent slots meet)
-    [[0, 7], [3, 4], [1, 6], [2, 5]].forEach(([h, l], slot) =>
-      st.series.push({ id: `R0-${conf}-${slot}`, round: 0, conf, high: rows[h].id, low: rows[l].id, highSeed: h + 1, lowSeed: l + 1, wins: [0, 0], games: [], winner: null }),
-    );
-  }
-}
-
-function nextRound(L: League, st: SeasonState, round: number) {
-  const prev = st.series.filter((s) => s.round === round - 1);
-  const pct = (id: string) => {
-    const r = st.records.get(id)!;
-    return r.w / Math.max(1, r.w + r.l);
+// ---------------------------------------------------------------- guests: exhibitions and the wildcard
+export const GUEST_ID = "YOU";
+/** The league plus one guest team: a roster built in the Lab. The pool itself is untouched. */
+export function withGuest(L: League, name: string, roster: Stint[], short = "Challengers"): League {
+  const guest: LeagueTeam = {
+    id: GUEST_ID, kind: "themed", name, short, c1: "#17150f", c2: "#a6331f", homeEra: homeEraOf(roster), rating: rate(roster),
+    roster: roster.map((s) => s.id), guest: true,
   };
-  const pair = (a: Series, b: Series, conf: Series["conf"], slot: number): Series => {
-    const wa = a.winner!, wb = b.winner!;
-    const sa = wa === a.high ? a.highSeed : a.lowSeed;
-    const sb = wb === b.high ? b.highSeed : b.lowSeed;
-    // higher seed hosts; across conferences (Finals) the better regular-season record hosts
-    const aHigh = conf === "Finals" ? pct(wa) > pct(wb) || (pct(wa) === pct(wb) && wa < wb) : sa < sb;
-    return {
-      id: `R${round}-${conf}-${slot}`, round, conf, high: aHigh ? wa : wb, low: aHigh ? wb : wa,
-      highSeed: aHigh ? sa : sb, lowSeed: aHigh ? sb : sa, wins: [0, 0], games: [], winner: null,
-    };
+  return { ...L, teams: [...L.teams, guest], teamById: new Map(L.teamById).set(GUEST_ID, guest), rosters: new Map(L.rosters).set(GUEST_ID, roster) };
+}
+
+/** A private copy of a day's cup with the guest in place of one seed (the lowest by default). `L` must come
+ *  from withGuest(). The guest's games keep that seed's time slots, and only games on its path can differ
+ *  from the shared cup. */
+export function wildcardCup(L: League, day: number, seed?: number | null): Tournament {
+  const seeds = [...cup(L, day).seeds];
+  const at = seed && seed >= 1 && seed <= seeds.length ? seed : seeds.length;
+  seeds[at - 1] = GUEST_ID;
+  return build(L, day, seeds, { id: GUEST_ID, seed: at });
+}
+
+/** Where a roster entered at `now` would go: into today's cup in place of the lowest seed that has not played
+ *  yet, or, once the first round is over, into tomorrow's as its lowest seed. */
+export function wildcardSlot(L: League, now: number): { day: number; seed: number | null } {
+  const day = dayAt(L.def, now);
+  const T = cup(L, day);
+  const open = T.rounds[0].filter((g): g is Game => !!g && g.tip > now).map((g) => g.awaySeed);
+  return open.length ? { day, seed: Math.max(...open) } : { day: day + 1, seed: null };
+}
+
+/** A one-off game outside the cup, on the home team's court under its era's rules. It has no place in the
+ *  bracket, and each `seed` is a different game. Unless `at` puts it on the clock (a ladder game, lib/ladder.ts),
+ *  tip and end are 0. */
+export function exhibition(L: League, home: string, away: string, seed: number, at?: { id: string; tip: number; end: number }): Game {
+  const era = L.teamById.get(home)!.homeEra;
+  const result = simulateGame(L.rosters.get(home)!, L.rosters.get(away)!, RULE_SETS.find((x) => x.id === era)!, seed, edgesOf(L, home, away));
+  const homeWon = result.scoreA > result.scoreB;
+  return {
+    id: at?.id ?? `x-${seed}`, day: -1, round: 0, match: 0, home, away, homeSeed: 0, awaySeed: 0, era, tip: at?.tip ?? 0, end: at?.end ?? 0,
+    result, homeScore: result.scoreA, awayScore: result.scoreB, winner: homeWon ? home : away, loser: homeWon ? away : home,
   };
-  if (round < 3) {
-    for (const conf of ["East", "West"] as const) {
-      const ps = prev.filter((s) => s.conf === conf);
-      for (let i = 0; i < ps.length; i += 2) st.series.push(pair(ps[i], ps[i + 1], conf, i / 2));
-    }
-  } else {
-    const e = prev.find((s) => s.conf === "East")!;
-    const w = prev.find((s) => s.conf === "West")!;
-    st.series.push(pair(e, w, "Finals", 0));
-  }
 }
 
-function playDay(L: League, st: SeasonState, day: number) {
-  const games: PlayedGame[] = [];
-  if (day < REG_DAYS) {
-    for (const g of regularSchedule(L, st.season)[day]) {
-      const p = playGame(L, g);
-      addGame(st.records, p);
-      addBox(st, p.home, p.result.boxA);
-      addBox(st, p.away, p.result.boxB);
-      games.push(p);
-    }
-  } else if (day < REG_DAYS + ROUND_DAYS * PLAYOFF_ROUNDS) {
-    const rel = day - REG_DAYS;
-    const round = Math.floor(rel / ROUND_DAYS);
-    const gameNo = rel % ROUND_DAYS;
-    if (gameNo === 0) {
-      if (round === 0) seedPlayoffs(L, st);
-      else nextRound(L, st, round);
-    }
-    let n = 0;
-    for (const s of st.series.filter((x) => x.round === round && !x.winner)) {
-      const highHome = HOME_PATTERN[gameNo];
-      const g: ScheduledGame = {
-        id: `${st.season}-${day}-${n}`, season: st.season, day, n: n++,
-        home: highHome ? s.high : s.low, away: highHome ? s.low : s.high,
-        era: L.teamById.get(highHome ? s.high : s.low)!.homeEra,
-        playoff: { round, series: s.id, game: gameNo + 1 },
-      };
-      const p = playGame(L, g);
-      s.games.push(p);
-      s.wins[p.winner === s.high ? 0 : 1]++;
-      if (s.wins[0] === 4 || s.wins[1] === 4) s.winner = s.wins[0] === 4 ? s.high : s.low;
-      games.push(p);
-    }
-    if (round === PLAYOFF_ROUNDS - 1) {
-      const f = st.series.find((x) => x.round === round);
-      if (f?.winner) st.champion = f.winner;
-    }
-  }
-  st.days.push(games);
-  st.daysPlayed = day + 1;
+// ---------------------------------------------------------------- what the clock has revealed
+export type Status = "upcoming" | "live" | "final";
+export const statusOf = (g: Game, now: number): Status => (now < g.tip ? "upcoming" : now < g.end ? "live" : "final");
+
+/** The two teams of a bracket cell as known at `now` (bracket order: top, bottom); null = not decided yet, or nobody. */
+export function entrants(T: Tournament, round: number, match: number, now: number): [string | null, string | null] {
+  if (round === 0) return [T.seeds[ORDER[2 * match] - 1] ?? null, T.seeds[ORDER[2 * match + 1] - 1] ?? null];
+  const side = (k: number): string | null => {
+    const feeder = T.rounds[round - 1][2 * match + k];
+    if (!feeder) return T.adv[round - 1][2 * match + k]; // came through on a bye
+    return feeder.end <= now ? feeder.winner : null;
+  };
+  return [side(0), side(1)];
+}
+export const matchupKnown = (T: Tournament, g: Game, now: number) => entrants(T, g.round, g.match, now).every(Boolean);
+export const finalOf = (T: Tournament) => T.rounds[ROUNDS - 1][0]!;
+export const championAt = (T: Tournament, now: number) => (finalOf(T).end <= now ? T.champion : null);
+/** Which of the four 32-team regions a match belongs to (rounds 0-4); the last two rounds are the Final Four. */
+export const regionOf = (round: number, match: number) => (round >= 5 ? 4 : Math.floor(match / (matchesIn(round) / 4)));
+
+/** The game on the floor now, the next to tip off, and the most recent final. */
+export function floor(T: Tournament, now: number): { live: Game | null; next: Game | null; last: Game | null } {
+  // games are evenly spaced, so the one whose slot `now` falls in is found directly
+  const k = Math.floor((now - T.start) / T.slot);
+  const at = (i: number) => (i >= 0 && i < T.games.length ? T.games[i] : null);
+  const cur = at(k);
+  if (cur && now < cur.end) return { live: cur, next: at(k + 1), last: at(k - 1) };
+  return { live: null, next: at(Math.max(0, k + 1)), last: at(Math.min(k, T.games.length - 1)) };
 }
 
-/** Season state with the first `days` game days played (clamped to the season length). */
-export function seasonState(L: League, season: number, days: number): SeasonState {
-  const key = `${L.def.version}:${L.def.dataVersion}:${season}`;
-  let st = stateCache.get(key);
-  const target = Math.max(0, Math.min(SEASON_DAYS, days));
-  if (!st || st.daysPlayed > target) {
-    st = {
-      season, daysPlayed: 0, days: [], records: new Map(L.teams.map((t) => [t.id, emptyRecord(t.id)])),
-      series: [], champion: null, box: new Map(),
-    };
-  }
-  while (st.daysPlayed < target) playDay(L, st, st.daysPlayed);
-  // only cache forward progress: a request for an earlier day builds a throwaway state
-  const cached = stateCache.get(key);
-  if (!cached || cached.daysPlayed <= st.daysPlayed) stateCache.set(key, st);
-  return st;
+/** A game by id, or null if it does not exist. Callers still gate on the clock. */
+export function findGame(L: League, id: string, maxDay: number, own?: Tournament | null): { T: Tournament; g: Game } | null {
+  const [d, r, m] = id.split("-").map(Number);
+  if (!Number.isInteger(d) || d < 0 || d > maxDay || !Number.isInteger(r) || !Number.isInteger(m)) return null;
+  const T = own && own.day === d ? own : cup(L, d);
+  const g = T.rounds[r]?.[m];
+  return g ? { T, g } : null;
 }
 
-/** Where the league stands at absolute game day `g` (games of day g are not yet final). */
-export function leagueNow(L: League, g: number) {
-  if (g <= 0) return { season: 1, day: 0, state: seasonState(L, 1, 0), preseason: true as const };
-  const season = seasonOf(g);
-  const day = dayInSeason(g);
-  return { season, day, state: seasonState(L, season, day), preseason: false as const };
-}
-
-/** Champions of every completed season before `season`. */
-export function pastChampions(L: League, season: number): { season: number; champion: string; runnerUp: string; finals: [number, number] }[] {
-  const out = [];
-  for (let s = 1; s < season; s++) {
-    const st = seasonState(L, s, SEASON_DAYS);
-    const f = st.series.find((x) => x.round === PLAYOFF_ROUNDS - 1)!;
-    out.push({ season: s, champion: f.winner!, runnerUp: f.winner === f.high ? f.low : f.high, finals: f.wins });
+// ---------------------------------------------------------------- history
+export interface Champion { day: number; theme: Theme; champion: string; runnerUp: string; score: [number, number]; gameId: string }
+/** Every champion crowned by `now` in the last HISTORY_DAYS days, oldest first. */
+export function champions(L: League, now: number): Champion[] {
+  const out: Champion[] = [];
+  const today = dayAt(L.def, now);
+  for (let d = Math.max(0, today - HISTORY_DAYS); d <= today; d++) {
+    const T = cup(L, d);
+    const f = finalOf(T);
+    if (f.end > now) break;
+    out.push({ day: d, theme: T.theme, champion: f.winner, runnerUp: f.loser, score: [Math.max(f.homeScore, f.awayScore), Math.min(f.homeScore, f.awayScore)], gameId: f.id });
   }
   return out;
 }
 
-/** Simple team strength used for upset detection and previews: average starter overall plus bench. */
-export function teamRating(L: League, id: string): number {
-  const r = L.rosters.get(id) ?? [];
-  const v = (s: Stint) => s.A.ovr ?? 60;
-  const st = r.slice(0, 5).reduce((t, s) => t + v(s), 0) / 5;
-  const bn = r.slice(5, 10).reduce((t, s) => t + v(s), 0) / Math.max(1, r.slice(5, 10).length);
-  return st * 0.75 + bn * 0.25;
+/** A single-game best in the cups of the last HISTORY_DAYS days. */
+export interface CupMark { v: number; who?: string; team: string; opp: string; gameId: string; day: number }
+export type CupRecordKey = "pts" | "reb" | "ast" | "tpm" | "team" | "margin" | "upset";
+/** The cup record book: the best single-game marks in every game finished by `now`, over the days history is kept.
+ *  `upset` is the gap in seeds when the lower seed won. The earliest game keeps a tied record. */
+export function cupRecords(L: League, now: number): Partial<Record<CupRecordKey, CupMark>> {
+  const out: Partial<Record<CupRecordKey, CupMark>> = {};
+  const today = dayAt(L.def, now);
+  const offer = (k: CupRecordKey, v: number, g: Game, team: string, who?: string) => {
+    if (v > 0 && v > (out[k]?.v ?? 0)) out[k] = { v, ...(who ? { who } : {}), team, opp: team === g.home ? g.away : g.home, gameId: g.id, day: g.day };
+  };
+  for (let d = Math.max(0, today - HISTORY_DAYS); d <= today; d++) {
+    for (const g of cup(L, d).games) {
+      if (g.end > now) break; // games are in tip-off order
+      for (const [team, box, score] of [[g.home, g.result.boxA, g.homeScore], [g.away, g.result.boxB, g.awayScore]] as const) {
+        for (const b of box as BoxLine[]) for (const k of ["pts", "reb", "ast", "tpm"] as const) offer(k, b[k], g, team, b.id);
+        offer("team", score, g, team);
+      }
+      offer("margin", Math.abs(g.homeScore - g.awayScore), g, g.winner);
+      const [ws, ls] = g.winner === g.home ? [g.homeSeed, g.awaySeed] : [g.awaySeed, g.homeSeed];
+      offer("upset", ws - ls, g, g.winner);
+    }
+  }
+  return out;
 }
 
-/** One-line recap from the box score. */
-export function recap(L: League, g: PlayedGame): string {
-  const win = g.winner;
-  const lose = win === g.home ? g.away : g.home;
-  const wBox = win === g.home ? g.result.boxA : g.result.boxB;
-  const top = [...wBox].sort((a, b) => b.pts - a.pts || b.reb - a.reb)[0];
-  const s = L.U.stintById.get(top.id)!;
-  const margin = Math.abs(g.homeScore - g.awayScore);
-  const verb = g.result.overtimes ? `survive ${g.result.overtimes > 1 ? `${g.result.overtimes}OT` : "OT"} against` : margin >= 20 ? "rout" : margin <= 3 ? "edge" : "beat";
-  const extra = top.reb >= 15 ? ` and ${top.reb} rebounds` : top.ast >= 10 ? ` and ${top.ast} assists` : "";
-  const name = (id: string) => L.teamById.get(id)!.name.split(" ").slice(-1)[0];
-  const hi = Math.max(g.homeScore, g.awayScore);
-  const lo = Math.min(g.homeScore, g.awayScore);
-  return `${s.player.name} scores ${top.pts}${extra} as the ${name(win)} ${verb} the ${name(lose)}, ${hi}–${lo}.`;
+/** A team's games in a cup that the clock has revealed (matchup known), in order. */
+export const teamGames = (T: Tournament, id: string, now: number) =>
+  T.games.filter((g) => (g.home === id || g.away === id) && matchupKnown(T, g, now));
+
+/** Where a team stands in a cup at `now`. */
+export function standing(T: Tournament, id: string, now: number): { state: "champion" | "alive" | "out"; round: number; by?: string } {
+  if (championAt(T, now) === id) return { state: "champion", round: ROUNDS - 1 };
+  const games = teamGames(T, id, now);
+  const lost = games.find((g) => g.loser === id && g.end <= now);
+  if (lost) return { state: "out", round: lost.round, by: lost.winner };
+  // the round of its next game: the first game it has not finished, or the round after its last win
+  const pending = games.find((g) => g.end > now);
+  const wins = games.filter((g) => g.winner === id && g.end <= now);
+  const first = T.games.find((g) => g.home === id || g.away === id);
+  return { state: "alive", round: pending?.round ?? (wins.length ? Math.min(ROUNDS - 1, wins[wins.length - 1].round + 1) : first?.round ?? 0) };
+}
+
+/** "Champion", "Runner-up", "Semifinals", ... for a finished cup. */
+export function finish(T: Tournament, id: string): string {
+  if (T.champion === id) return "Champion";
+  const lost = T.games.find((g) => g.loser === id)!;
+  return lost.round === ROUNDS - 1 ? "Runner-up" : ROUND_NAMES[lost.round];
+}
+
+/** Per-player totals over a team's final games in a cup, by stint id. */
+export function teamBox(T: Tournament, id: string, now: number) {
+  const out = new Map<string, { gp: number; min: number; pts: number; reb: number; ast: number }>();
+  for (const g of teamGames(T, id, now)) {
+    if (g.end > now) continue;
+    for (const b of (g.home === id ? g.result.boxA : g.result.boxB) as BoxLine[]) {
+      const t = out.get(b.id) ?? { gp: 0, min: 0, pts: 0, reb: 0, ast: 0 };
+      t.gp++;
+      t.min += b.min;
+      t.pts += b.pts;
+      t.reb += b.reb;
+      t.ast += b.ast;
+      out.set(b.id, t);
+    }
+  }
+  return out;
 }
 
 // ---------------------------------------------------------------- presentation helpers
-/** Team nickname ("Celtics", "Trail Blazers", "76ers"). */
-export function nickname(L: League, id: string): string {
-  const name = L.teamById.get(id)?.name ?? id;
-  if (name.endsWith("Trail Blazers")) return "Trail Blazers";
-  return name.split(" ").slice(-1)[0];
-}
-
-/** What a series looks like right now: "Celtics lead 3–1", "Series tied 2–2", "Celtics win 4–2". */
-export function seriesLine(L: League, s: Series): string {
-  const [h, l] = s.wins;
-  if (s.winner) return `${nickname(L, s.winner)} win ${Math.max(h, l)}–${Math.min(h, l)}`;
-  if (h === l) return h === 0 ? "Series begins" : `Series tied ${h}–${l}`;
-  return `${nickname(L, h > l ? s.high : s.low)} lead ${Math.max(h, l)}–${Math.min(h, l)}`;
-}
-
-export interface Headline {
-  kind: "upset" | "performance" | "streak" | "series" | "champion";
-  text: string;
-  gameId?: string;
-  team?: string;
-}
-
-/** Storylines from the most recent final game day of `st`. */
-export function headlines(L: League, st: SeasonState): Headline[] {
-  const out: Headline[] = [];
-  if (st.champion) {
-    const f = st.series.find((s) => s.round === PLAYOFF_ROUNDS - 1)!;
-    out.push({ kind: "champion", team: st.champion, text: `The ${L.teamById.get(st.champion)!.name} are Season ${st.season} champions, beating the ${nickname(L, st.champion === f.high ? f.low : f.high)} ${Math.max(...f.wins)}–${Math.min(...f.wins)} in the Finals.` });
-  }
-  const last = latestResults(st);
-  // biggest upset by pre-game strength gap
-  const upsets = last
-    .map((g) => ({ g, gap: teamRating(L, g.winner === g.home ? g.away : g.home) - teamRating(L, g.winner) }))
-    .filter((x) => x.gap >= 2)
-    .sort((a, b) => b.gap - a.gap);
-  if (upsets[0]) {
-    const { g } = upsets[0];
-    const lose = g.winner === g.home ? g.away : g.home;
-    out.push({ kind: "upset", gameId: g.id, text: `Upset: the ${nickname(L, g.winner)} take down the ${nickname(L, lose)}, ${Math.max(g.homeScore, g.awayScore)}–${Math.min(g.homeScore, g.awayScore)}.` });
-  }
-  // top individual performance
-  let best: { g: PlayedGame; b: BoxLine; team: string } | null = null;
-  for (const g of last)
-    for (const [team, box] of [[g.home, g.result.boxA], [g.away, g.result.boxB]] as const)
-      for (const b of box) if (!best || b.pts + 0.3 * (b.reb + b.ast) > best.b.pts + 0.3 * (best.b.reb + best.b.ast)) best = { g, b, team };
-  if (best) {
-    const s = L.U.stintById.get(best.b.id)!;
-    const extra = [best.b.reb >= 10 ? `${best.b.reb} rebounds` : "", best.b.ast >= 10 ? `${best.b.ast} assists` : ""].filter(Boolean).join(" and ");
-    out.push({ kind: "performance", gameId: best.g.id, team: best.team, text: `${s.player.name} (${s.season - 1}–${String(s.season).slice(2)}) puts up ${best.b.pts} points${extra ? `, ${extra}` : ""} for the ${nickname(L, best.team)}.` });
-  }
-  if (st.daysPlayed <= REG_DAYS) {
-    const rows = [...st.records.values()].map((r) => ({ r, s: streakOf(r.results) }));
-    const hot = rows.filter((x) => x.s.startsWith("W")).sort((a, b) => Number(b.s.slice(1)) - Number(a.s.slice(1)))[0];
-    if (hot && Number(hot.s.slice(1)) >= 5) out.push({ kind: "streak", team: hot.r.id, text: `The ${nickname(L, hot.r.id)} have won ${hot.s.slice(1)} straight.` });
-    const cold = rows.filter((x) => x.s.startsWith("L")).sort((a, b) => Number(b.s.slice(1)) - Number(a.s.slice(1)))[0];
-    if (cold && Number(cold.s.slice(1)) >= 6) out.push({ kind: "streak", team: cold.r.id, text: `The ${nickname(L, cold.r.id)} have lost ${cold.s.slice(1)} in a row.` });
-  } else if (!st.champion) {
-    const round = Math.max(...st.series.map((s) => s.round));
-    for (const s of st.series.filter((x) => x.round === round)) out.push({ kind: "series", team: s.high, text: `${ROUND_NAMES[round]}: ${nickname(L, s.high)} vs ${nickname(L, s.low)}, ${seriesLine(L, s).toLowerCase().replace(/^./, (c) => c.toUpperCase())}.` });
-  }
-  return out;
-}
-
-/** The next game day's matchups (regular season: the schedule; playoffs: the next game of each live series). */
-export function upcoming(L: League, st: SeasonState): { home: string; away: string; era: string; label?: string }[] {
-  const day = st.daysPlayed;
-  if (day < REG_DAYS) return regularSchedule(L, st.season)[day].map((g) => ({ home: g.home, away: g.away, era: g.era }));
-  if (day >= REG_DAYS + ROUND_DAYS * PLAYOFF_ROUNDS) return [];
-  const rel = day - REG_DAYS;
-  const round = Math.floor(rel / ROUND_DAYS);
-  const gameNo = rel % ROUND_DAYS;
-  if (gameNo === 0) return []; // a new round: matchups are set when it tips off
-  return st.series
-    .filter((s) => s.round === round && !s.winner)
-    .map((s) => {
-      const highHome = HOME_PATTERN[gameNo];
-      const home = highHome ? s.high : s.low;
-      return { home, away: highHome ? s.low : s.high, era: L.teamById.get(home)!.homeEra, label: `${ROUND_NAMES[round]} · Game ${gameNo + 1} · ${seriesLine(L, s)}` };
-    });
-}
-
-/** Regular-season per-game leaders (players with at least half their team's games). */
-export function leaders(L: League, st: SeasonState, stat: "pts" | "reb" | "ast", n = 5) {
-  const teamGames = (team: string) => {
-    const r = st.records.get(team)!;
-    return r.w + r.l;
-  };
-  return [...st.box.entries()]
-    .filter(([, v]) => v.gp >= Math.max(1, teamGames(v.team) / 2))
-    .map(([id, v]) => ({ stint: L.U.stintById.get(id)!, team: v.team, gp: v.gp, value: v[stat] / v.gp }))
-    .sort((a, b) => b.value - a.value)
-    .slice(0, n);
-}
-
-/** Find a final game by id within a season state. */
-export function findGame(st: SeasonState, id: string): PlayedGame | null {
-  const [, d] = id.split("-").map(Number);
-  return st.days[d]?.find((g) => g.id === id) ?? null;
-}
+/** What a team is called after "the": "’96 Bulls", "1980s Celtics", "Duke alumni", "Challengers". */
+export const nickname = (L: League, id: string): string => L.teamById.get(id)?.short ?? id;
+/** "Day 14" reads oddly for people; cups are numbered from 1. */
+export const cupNumber = (day: number) => day + 1;

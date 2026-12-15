@@ -5,15 +5,27 @@
 //   4. data integrity: franchise rosters never carry awards earned with another franchise
 //   5. challenge semantics: each challenge's stated criterion holds on its default roster
 //   6. credibility anchors: headline franchise rosters start the players any fan would expect
-//   7. the All-Time League: league.json current, valid schedules, one champion, deterministic results
+//   7. the Daily Cup: pool.json current, valid fields, brackets and timetables, play logs, stories, pacing, determinism
+//   8. share links
+//   9. the Ladder: settling is deterministic and idempotent, rungs stay in range, the allowance holds, climb report
 import { readFileSync } from "node:fs";
 import { hydrate } from "../src/lib/data";
 import { CHALLENGES, challengeById, compose } from "../src/lib/challenges";
 import { generate, rosterCompliance, explain, type GenerateInput } from "../src/lib/optimizer";
 import { decadeOf } from "../src/lib/types";
 import type { Stint } from "../src/lib/types";
-import { buildLeagueDef, fingerprint, type LeagueDef } from "../src/lib/leagueDef";
-import { latestResults, makeLeague, rankConference, regularSchedule, seasonState, SEASON_DAYS } from "../src/lib/league";
+import { MIN_ROSTER, fingerprint, type LeagueDef } from "../src/lib/leagueDef";
+import { DAY_MS, GUEST_ID, ROUNDS, SLOTS, cup, cupRecords, dayAt, entrants, exhibition, floor, makeLeague, matchupKnown, nickname, themeOf, wildcardCup, wildcardSlot, withGuest } from "../src/lib/league";
+import {
+  CALLS_PER_DAY, LIVE_MS, SCHEDULED_PER_DAY, bookOf, callGame, callOptions, callsLeft, isLadderState, ladderLeague, ladderOrder, liveGame, newTeam,
+  replayGame, settle, slotAfter, slotEnd, slotTip, withRoster, type LadderState,
+} from "../src/lib/ladder";
+import { at, msAt, timeline } from "../src/lib/pace";
+import { moments } from "../src/lib/moments";
+import { ARC_R, COURT_DEPTH, HOOP, shotSpots } from "../src/lib/shots";
+import { winProb } from "../src/lib/winprob";
+import { bestOfSeven } from "../src/lib/forecast";
+import { story } from "../src/lib/story";
 import { decodeRoster, encodeRoster } from "../src/lib/share";
 import { isRuleSet } from "../src/lib/rules";
 
@@ -148,44 +160,166 @@ const cousy = rosterIdx("franchise-bos", "Bob Cousy");
 if (cousy < 0 || (it >= 0 && it < cousy)) fail("anchor franchise-bos: Isaiah Thomas ranks ahead of Bob Cousy");
 console.log(`anchors: BOS starters ${[...starters("franchise-bos")].join(", ")} · LAL starters ${[...starters("franchise-lal")].join(", ")}`);
 
-// 7. the All-Time League: league.json is current, schedules are valid, playoffs crown one champion,
-//    and results are deterministic
+// 7. the Daily Cup: pool.json matches the data, every day's field and bracket is a valid knockout on a timetable
+//    with no dead air, each game's logs add up, every game has a story and a pacing map, results are deterministic
 {
   const text = readFileSync(new URL("../public/data/universe.json", import.meta.url), "utf8");
-  const def = JSON.parse(readFileSync(new URL("../public/data/league.json", import.meta.url), "utf8")) as LeagueDef;
-  const fresh = buildLeagueDef(U, fingerprint(text));
-  if (JSON.stringify(fresh) !== JSON.stringify(def)) fail("league.json is stale: run `npx tsx scripts/export-league.ts`");
+  const def = JSON.parse(readFileSync(new URL("../public/data/pool.json", import.meta.url), "utf8")) as LeagueDef;
+  if (def.dataVersion !== fingerprint(text)) fail("pool.json is stale: run `npx tsx scripts/export-league.ts`");
   const L = makeLeague(def, U);
-  for (const t of def.teams) if (L.rosters.get(t.id)!.length !== t.roster.length) fail(`league ${t.id}: roster ids missing from the data`);
-  for (const season of [1, 2]) {
-    const days = regularSchedule(L, season);
-    const games = new Map<string, number>(), homes = new Map<string, number>();
-    days.forEach((day, d) => {
-      const seen = new Set<string>();
-      for (const g of day) {
-        for (const id of [g.home, g.away]) {
-          if (seen.has(id)) fail(`league s${season} day ${d}: ${id} plays twice`);
-          seen.add(id);
-          games.set(id, (games.get(id) ?? 0) + 1);
-        }
-        homes.set(g.home, (homes.get(g.home) ?? 0) + 1);
-      }
-      if (seen.size !== 30) fail(`league s${season} day ${d}: ${seen.size} teams play, expected 30`);
-    });
-    for (const t of def.teams)
-      if (games.get(t.id) !== 82 || homes.get(t.id) !== 41) fail(`league s${season} ${t.id}: ${games.get(t.id)} games, ${homes.get(t.id)} at home`);
+  if (new Set(def.teams.map((t) => t.id)).size !== def.teams.length) fail("pool: duplicate team ids");
+  for (const t of def.teams) {
+    if (L.rosters.get(t.id)!.length !== t.roster.length) fail(`pool ${t.id}: roster ids missing from the data`);
+    if (t.roster.length < MIN_ROSTER) fail(`pool ${t.id}: only ${t.roster.length} players`);
+    if (!t.short || !t.name || !/^#[0-9a-f]{6}$/i.test(t.c1)) fail(`pool ${t.id}: bad name or colour`);
   }
-  const full = seasonState(L, 1, SEASON_DAYS);
-  const finals = full.series.filter((s) => s.round === 3);
-  if (full.series.length !== 15 || finals.length !== 1 || !full.champion) fail(`league playoffs: ${full.series.length} series, champion ${full.champion}`);
-  for (const s of full.series) if (Math.max(...s.wins) !== 4 || s.games.length !== s.wins[0] + s.wins[1]) fail(`league series ${s.id}: ${s.wins.join("-")}`);
-  const a = seasonState(makeLeague(def, U), 2, 40).days.flat().map((g) => `${g.homeScore}-${g.awayScore}`).join();
-  const b = seasonState(makeLeague(def, U), 2, 40).days.flat().map((g) => `${g.homeScore}-${g.awayScore}`).join();
-  if (a !== b) fail("league results are not deterministic");
-  if (!latestResults(full).length) fail("league: no latest results after the Finals (empty off-days must be skipped)");
-  const champ = def.teams.find((t) => t.id === full.champion);
-  const top = rankConference(L, full.records, "East")[0];
-  console.log(`league: season 1 champion ${champ?.name ?? "—"} · East #1 ${top.id} ${top.w}-${top.l}`);
+  const kinds: Record<string, number> = {};
+  const lengths: number[] = [];
+  let momentCount = 0;
+  let holds = 0, upsets = 0, played = 0;
+  const DAYS = 14;
+  for (let day = 0; day < DAYS; day++) {
+    const T = cup(L, day);
+    const tag = `cup ${day} (${T.theme.id})`;
+    const n = T.seeds.length;
+    if (new Set(T.seeds).size !== n || n < 64 || n > SLOTS) fail(`${tag}: field of ${n} (${new Set(T.seeds).size} distinct)`);
+    if (T.theme.kind && T.seeds.some((id) => L.teamById.get(id)!.kind !== T.theme.kind)) fail(`${tag}: a team of the wrong kind is in the field`);
+    if (T.theme.id === "open") {
+      for (let d = day - 6; d < day; d++) if (!T.seeds.includes(cup(L, d).champion)) fail(`${tag}: the champion of day ${d} is missing`);
+      if (def.teams.filter((t) => t.kind === "franchise").some((t) => !T.seeds.includes(t.id))) fail(`${tag}: an all-time franchise is missing`);
+    }
+    if (T.games.length !== n - 1) fail(`${tag}: ${T.games.length} games for ${n} teams`);
+    const losers = new Set(T.games.map((g) => g.loser));
+    if (losers.size !== n - 1 || losers.has(T.champion)) fail(`${tag}: ${losers.size} eliminated teams, champion ${T.champion}`);
+    if (T.games[0].tip !== T.start || T.games[T.games.length - 1].end > T.start + DAY_MS || T.games[T.games.length - 1].round !== ROUNDS - 1) fail(`${tag}: the day does not open with a tip-off and close with the final`);
+    T.games.forEach((g, i) => {
+      if (g.homeSeed >= g.awaySeed) fail(`${g.id}: the lower seed hosts`);
+      if (i > 0 && (g.tip < T.games[i - 1].end || Math.abs(g.tip - T.games[i - 1].tip - T.slot) > 2)) fail(`${g.id}: tip-offs are not evenly spaced`);
+      if (g.end - g.tip < 5 * 60_000 || g.end - g.tip > 15 * 60_000) fail(`${g.id}: live for ${Math.round((g.end - g.tip) / 60_000)} minutes`);
+      // nothing about a game is known before its feeders finish, and everything once they have
+      if (g.round > 0 && T.rounds[g.round - 1][2 * g.match] && T.rounds[g.round - 1][2 * g.match + 1] && matchupKnown(T, g, T.start)) fail(`${g.id}: matchup known before the cup starts`);
+      const [a, b] = entrants(T, g.round, g.match, g.tip);
+      if (new Set([a, b]).size !== 2 || !a || !b || ![a, b].includes(g.home) || ![a, b].includes(g.away)) fail(`${g.id}: entrants at tip-off are ${a} and ${b}`);
+      const ev = g.result.events;
+      const last = ev[ev.length - 1];
+      if (!last || last.home !== g.homeScore || last.away !== g.awayScore) fail(`${g.id}: scoring log ends ${last?.home}-${last?.away}, score is ${g.homeScore}-${g.awayScore}`);
+      // the full play log: every play in order, adding up to the score and to the box score's shots
+      const plays = g.result.plays;
+      let ph = 0, pa = 0, shots = 0;
+      plays.forEach((q, k) => {
+        if (q.side === 0) ph += q.pts; else pa += q.pts;
+        if (q.home !== ph || q.away !== pa) fail(`${g.id}: play log running score wrong at ${k}`);
+        if (k > 0 && q.t < plays[k - 1].t) fail(`${g.id}: plays out of order at ${k}`);
+        if (q.kind !== "ft" && q.kind !== "tov") shots++;
+        if (q.seg < 0 || q.seg > 7 || q.slot < 0 || q.slot > 4) fail(`${g.id}: play ${k} has seg ${q.seg}, slot ${q.slot}`);
+      });
+      const fga = [...g.result.boxA, ...g.result.boxB].reduce((t, x) => t + x.fga, 0);
+      if (ph !== g.homeScore || pa !== g.awayScore || shots !== fga) fail(`${g.id}: play log gives ${ph}-${pa} on ${shots} shots, box score ${g.homeScore}-${g.awayScore} on ${fga}`);
+      // stories and pacing are checked on a sample: later rounds, and every eighth game of the first round
+      if (g.round === 0 && g.match % 8) return;
+      const tl = timeline(L, g);
+      if (tl.total < 39_000 || tl.total > 151_000) fail(`${g.id}: playback lasts ${Math.round(tl.total / 1000)}s`);
+      tl.points.forEach(([m, sec], k) => {
+        if (k > 0 && (m < tl.points[k - 1][0] || sec < tl.points[k - 1][1])) fail(`${g.id}: pacing goes backwards at ${k}`);
+      });
+      if (tl.playMs.length !== plays.length || tl.playMs.some((m, k) => k > 0 && m < tl.playMs[k - 1])) fail(`${g.id}: play times are not in order`);
+      if (at(tl, tl.total).t !== 2880 + g.result.overtimes * 300 || at(tl, 0).t !== 0) fail(`${g.id}: pacing does not span the game`);
+      // seeking: the playback position of a game second leads back to that second
+      for (const sec of [1, 700, 1440.5, 2500, 2879]) {
+        if (Math.abs(at(tl, msAt(tl, sec)).t - sec) > 0.01) fail(`${g.id}: seeking to ${sec}s lands on ${at(tl, msAt(tl, sec)).t}`);
+      }
+      // moments: in order, inside the game, a watchable number, and the same every time
+      const ms = moments(L, g);
+      if (ms.length < 3 || ms.length > 16) fail(`${g.id}: ${ms.length} moments`);
+      ms.forEach((m, k) => {
+        if (m.play < 0 || m.play >= plays.length || m.t < 0 || m.t > 2880 + g.result.overtimes * 300) fail(`${g.id}: moment ${k} is outside the game`);
+        if (k > 0 && m.play < ms[k - 1].play) fail(`${g.id}: moments out of order at ${k}`);
+        if (!m.title || /undefined|NaN|null/.test(m.title + m.sub)) fail(`${g.id}: bad moment: ${m.title} / ${m.sub}`);
+      });
+      if (tl.moments.length !== ms.length || tl.moments.some((m, k) => m.until <= m.ms || (k > 0 && m.ms < tl.moments[k - 1].ms))) fail(`${g.id}: moments are not placed in order`);
+      // the shot chart: a spot for every shot from the field, on the right side of the three-point line
+      const spots = shotSpots(g);
+      if (spots.length !== plays.length || spots.filter(Boolean).length !== shots) fail(`${g.id}: ${spots.filter(Boolean).length} shot spots for ${shots} shots`);
+      spots.forEach((sp, k) => {
+        if (!sp) return;
+        const q = plays[k];
+        const d = Math.hypot(sp.x - HOOP.x, sp.y - HOOP.y);
+        const outside = d > ARC_R || sp.x < 30 || sp.x > 470;
+        if (sp.x < 0 || sp.x > 500 || sp.y < 0 || sp.y > COURT_DEPTH) fail(`${g.id}: shot ${k} is off the court`);
+        if (sp.three !== (q.kind === "three" || q.kind === "miss3") || sp.made !== q.pts > 0 || sp.side !== q.side) fail(`${g.id}: shot ${k} does not match its play`);
+        if (sp.three !== outside) fail(`${g.id}: shot ${k} is a ${sp.three ? "three inside" : "two outside"} the line (${Math.round(sp.x)}, ${Math.round(sp.y)})`);
+      });
+      momentCount += ms.length;
+      lengths.push(tl.total / 1000);
+      holds += tl.holds.length;
+      const st = story(L, g);
+      if (!st.headline || st.sentences.length < 2 || /undefined|NaN|null/.test(st.headline + st.sentences.join(" "))) fail(`${g.id}: bad story: ${st.headline}`);
+      if (st.span[0] < 0 || st.span[1] <= st.span[0]) fail(`${g.id}: bad turning-point span ${st.span}`);
+      kinds[st.kind] = (kinds[st.kind] ?? 0) + 1;
+    });
+    played += T.games.length;
+    upsets += T.games.filter((g) => g.winner === g.away).length;
+    // no dead air: at any moment there is a live game, or the next one is under a third of a slot away
+    for (let k = 0; k < 200; k++) {
+      const now = T.start + ((k + 0.37) / 200) * DAY_MS;
+      const f = floor(T, now);
+      if (!f.live && (!f.next ? now < T.games[T.games.length - 1].end : f.next.tip - now > T.slot / 3)) fail(`${tag}: nothing on the floor ${Math.round((now - T.start) / 60_000)} minutes in`);
+      if (f.live && (now < f.live.tip || now >= f.live.end)) fail(`${tag}: floor() reports a game live outside its window`);
+    }
+    if (dayAt(def, T.start) !== day || dayAt(def, T.start + DAY_MS - 1) !== day || themeOf(day).id !== T.theme.id) fail(`${tag}: the clock maps its day to another cup`);
+  }
+  const sig = (T: ReturnType<typeof cup>) => T.games.map((g) => `${g.id}:${g.home}-${g.away}:${g.homeScore}-${g.awayScore}:${g.result.events.length}`).join();
+  if (sig(cup(makeLeague(def, U), 3)) !== sig(cup(L, 3))) fail("cup results are not deterministic");
+  if (sig(cup(L, 0)) === sig(cup(L, 3))) fail("the same theme produced the same cup on two different days");
+  // an exhibition: a guest roster (here one that shares players with its opponent) against a champion
+  {
+    const champ = cup(L, 0).champion;
+    const guest = withGuest(L, "Smoke Test Five", L.rosters.get(champ)!.slice(0, 5));
+    if (L.teams.length !== def.teams.length || guest.teams.length !== def.teams.length + 1) fail("withGuest must not change the league it was given");
+    const a = exhibition(guest, champ, GUEST_ID, 7), b = exhibition(guest, champ, GUEST_ID, 7), c = exhibition(guest, champ, GUEST_ID, 8);
+    if (a.homeScore !== b.homeScore || a.awayScore !== b.awayScore) fail("exhibition: the same seed gave two different games");
+    if (a.result.events.length === c.result.events.length && a.homeScore === c.homeScore && a.awayScore === c.awayScore) fail("exhibition: a new seed gave the same game");
+    const st = story(guest, a);
+    if (nickname(guest, GUEST_ID) !== "Challengers" || /undefined|NaN|null/.test(st.headline + st.sentences.join(" "))) fail(`exhibition: bad story: ${st.headline}`);
+    // the wildcard: the guest takes one seed's place, and only games on its path can differ from the shared cup
+    // a cup computed from a league that has a guest in it is still the shared cup (day 20 is an Open Cup, not yet cached)
+    if (cup(guest, 20).seeds.includes(GUEST_ID) || cup(L, 20).seeds.includes(GUEST_ID)) fail("wildcard: the guest leaked into the shared Open Cup");
+    for (const seed of [null, 100]) {
+      const shared = cup(L, 4);
+      const W = wildcardCup(guest, 4, seed);
+      if (W.seeds.filter((id) => id === GUEST_ID).length !== 1) fail("wildcard: the guest is in the field more than once");
+      const at = W.wildcard!.seed;
+      if (W.seeds[at - 1] !== GUEST_ID || W.games.length !== shared.games.length) fail(`wildcard: seed ${at} is ${W.seeds[at - 1]}, ${W.games.length} games`);
+      const replaced = shared.seeds[at - 1];
+      let onPath = 0;
+      W.games.forEach((g, k) => {
+        const s = shared.games[k];
+        if (g.id !== s.id || g.tip !== s.tip || g.end !== s.end) fail(`wildcard: game ${g.id} moved`);
+        const mine = g.home === GUEST_ID || g.away === GUEST_ID;
+        if (mine) onPath++;
+        // a game differs only if the wildcard, or the team it replaced, is in it or fed it
+        if (!mine && s.home !== replaced && s.away !== replaced && (g.home !== s.home || g.away !== s.away) && onPath === 0) fail(`wildcard: ${g.id} changed off the wildcard's path`);
+      });
+      if (onPath < 1) fail("wildcard: the guest never plays");
+    }
+    const slot = wildcardSlot(L, cup(L, 4).start + 3_600_000);
+    if (slot.day !== 4 || !slot.seed) fail("wildcard: an entry an hour into the day should go into today's cup");
+    if (wildcardSlot(L, cup(L, 4).start + 20 * 3_600_000).day !== 5) fail("wildcard: a late entry should go into tomorrow's cup");
+  }
+  const champs = Array.from({ length: DAYS }, (_, i) => `${cup(L, i).theme.id === "open" ? "OPEN " : ""}${nickname(L, cup(L, i).champion)} (${cup(L, i).seedOf.get(cup(L, i).champion)})`);
+  console.log(`cups: ${played} games in ${DAYS} days · lower seed won ${((100 * upsets) / played).toFixed(0)}% · champions (seed): ${champs.join(" · ")}`);
+  lengths.sort((x, y) => x - y);
+  console.log(`playback: ${Math.round(lengths[0])}s shortest · ${Math.round(lengths[lengths.length >> 1])}s median · ${Math.round(lengths[lengths.length - 1])}s longest · ${(holds / lengths.length).toFixed(1)} held shots a game`);
+  console.log(`moments: ${(momentCount / lengths.length).toFixed(1)} a game`);
+  // win probability: even at the tip between equals, rising with the margin, settled at the end
+  if (Math.abs(winProb(0, 2880, 0) - 0.5) > 1e-6) fail(`win probability: equal teams at tip-off are ${winProb(0, 2880, 0)}`);
+  if (winProb(10, 0, 0) !== 1 || winProb(-1, 0, 5) !== 0 || winProb(0, 0, 5) !== 0.5) fail("win probability: a finished game is not settled");
+  for (let m = -30; m < 30; m++) if (winProb(m + 1, 600, 2) <= winProb(m, 600, 2) && winProb(m, 600, 2) < 1) fail(`win probability: not rising with the margin at ${m}`);
+  if (!(winProb(0, 2880, 15) > 0.85 && winProb(0, 2880, -15) < 0.15)) fail("win probability: the forecast margin does not move the tip-off estimate");
+  // from tip-off the live number must be the forecast: a 6-point favourite with a 12-point spread is phi(0.5)
+  if (Math.abs(winProb(0, 2880, 6, 12) - 0.6915) > 1e-3) fail(`win probability: tip-off does not reproduce the forecast (${winProb(0, 2880, 6, 12)})`);
+  if (Math.abs(bestOfSeven(0.5) - 0.5) > 1e-9 || !(bestOfSeven(0.6) > 0.7 && bestOfSeven(0.6) < 0.72)) fail("forecast: best-of-seven arithmetic");
+  console.log(`stories: ${Object.entries(kinds).map(([k, v]) => `${k} ${v}`).join(" · ")}`);
 }
 
 // 8. share links: every challenge's rules survive the round trip; malformed rules are rejected, not crashed on
@@ -198,6 +332,103 @@ console.log(`anchors: BOS starters ${[...starters("franchise-bos")].join(", ")} 
     { candidate: [], roster: [{ kind: "minWith", n: 2 }], prefer: [] }, { candidate: [], roster: [], prefer: [{ weight: 5 }] },
     { candidate: [{ kind: "stat", stat: "nope" }], roster: [], prefer: [] }];
   for (const r of bad) if (decodeRoster(encodeRoster({ ...base, r } as never))) fail(`share: malformed rules accepted: ${JSON.stringify(r)}`);
+}
+
+// 9. the Ladder: this browser's team among the pool (lib/ladder.ts)
+{
+  const def = JSON.parse(readFileSync(new URL("../public/data/pool.json", import.meta.url), "utf8")) as LeagueDef;
+  const L = makeLeague(def, U);
+  const order = ladderOrder(L);
+  const N = order.length;
+  const t0 = Date.parse(def.epoch) + 3 * DAY_MS + 3_600_000;
+  const shareOf = (ids: string[], name: string) =>
+    encodeRoster({ v: 1, c: null, o: "greatness", n: 12, ids, name, r: { candidate: [], roster: [{ kind: "uniquePlayer" }], prefer: [] } });
+  const allTime = shareOf(generate({ rules: { candidate: [], roster: [{ kind: "uniquePlayer" }], prefer: [] }, objective: "greatness", size: 12 }, U).roster.map((s) => s.id), "All-Time Twelve");
+  const middling = shareOf(order[N >> 1].roster, "Middling");
+
+  // the timetable
+  for (let k = 0; k < 40; k++) {
+    if (slotTip(def, k + 1) - slotTip(def, k) !== DAY_MS / SCHEDULED_PER_DAY) fail(`ladder: slot ${k} is not evenly spaced`);
+    if (slotAfter(def, slotTip(def, k)) !== k + 1 || slotAfter(def, slotTip(def, k) - 1) !== k) fail(`ladder: slotAfter is wrong around slot ${k}`);
+  }
+
+  /** `days` on the ladder, looked at every `step` ms; `calls` uses the daily allowance on the furthest team on offer. */
+  const run = (share: string, name: string, days: number, step: number, calls: boolean) => {
+    let s: LadderState = newTeam(def, N, share, name, t0);
+    const GL = ladderLeague(L, s)!;
+    const byDay: number[] = [];
+    let seed = 1;
+    for (let now = t0; now <= t0 + days * DAY_MS; now += step) {
+      s = settle(GL, order, s, now);
+      if (settle(GL, order, s, now) !== s) fail("ladder: settling twice changed the state");
+      const day = dayAt(def, now);
+      while (calls && !liveGame(GL, order, s, now) && callsLeft(s, day) > 0 && callOptions(order, s).length) {
+        const opts = callOptions(order, s);
+        const next = callGame(GL, order, s, opts[opts.length - 1].idx, seed++, now, day);
+        if (!next) { fail("ladder: a call within the allowance was refused"); break; }
+        s = next;
+      }
+      if (calls && callsLeft(s, day) === 0 && callOptions(order, s).length && callGame(GL, order, s, callOptions(order, s)[0].idx, seed, now, day)) fail("ladder: a call beyond the allowance was played");
+      if (s.pos < 0 || s.pos > N || s.best > s.pos + 1) fail(`ladder: position ${s.pos} out of range (best ${s.best})`);
+      byDay[Math.floor((now - t0) / DAY_MS)] = s.pos + 1;
+    }
+    return { s, GL, byDay };
+  };
+
+  const hourly = run(middling, "Middling", 6, 3_600_000, false);
+  const once = settle(hourly.GL, order, newTeam(def, N, middling, "Middling", t0), t0 + 6 * DAY_MS);
+  if (JSON.stringify(once) !== JSON.stringify(hourly.s)) fail("ladder: settling hour by hour and settling once disagree");
+  if (hourly.s.w + hourly.s.l !== 6 * SCHEDULED_PER_DAY || hourly.s.log.length !== hourly.s.w + hourly.s.l) fail(`ladder: ${hourly.s.w + hourly.s.l} scheduled games in 6 days`);
+  if (!isLadderState(JSON.parse(JSON.stringify(hourly.s))) || !isLadderState(null) || isLadderState({ ...hourly.s, v: 0 })) fail("ladder: the stored-state check is wrong");
+  for (const e of hourly.s.log) {
+    if (e.t !== slotEnd(def, Number(e.id.slice(2))) || (e.won ? e.to > e.from : e.to < e.from)) fail(`ladder: bad log entry ${e.id}`);
+    const again = replayGame(L, hourly.s, e);
+    if (!again || (e.home ? again.g.homeScore : again.g.awayScore) !== e.us || (again.g.winner === GUEST_ID) !== e.won || again.g.end - again.g.tip !== LIVE_MS) fail(`ladder: replay of ${e.id} differs from the log`);
+  }
+  // the record book agrees with the log, and the cup's record book only counts finished games
+  {
+    const { s } = hourly, book = bookOf(s);
+    const max = (f: (e: (typeof s.log)[number]) => number) => Math.max(...s.log.map(f));
+    if (book.marks.team?.v !== max((e) => e.us)) fail(`record book: team points ${book.marks.team?.v}, log says ${max((e) => e.us)}`);
+    if ((book.marks.margin?.v ?? 0) !== Math.max(0, max((e) => (e.won ? e.us - e.them : 0)))) fail("record book: biggest win disagrees with the log");
+    let run = 0, longest = 0;
+    for (const e of s.log) longest = Math.max(longest, (run = e.won ? run + 1 : 0));
+    if (book.longest !== longest) fail(`record book: longest run ${book.longest}, log says ${longest}`);
+    const points = Object.values(book.careers).reduce((t, c) => t + c[1], 0);
+    if (points !== s.log.reduce((t, e) => t + e.us, 0)) fail("record book: career points do not add up to the team's points");
+    const top = book.marks.pts;
+    if (!top?.who || !U.stintById.has(top.who) || !s.log.some((e) => e.id === top.game)) fail("record book: the scoring record points at nothing");
+    if (s.log[0].rec || !s.log.some((e) => e.rec?.length)) fail("record book: the first game is flagged, or no later game ever set a record");
+    const early = cupRecords(L, cup(L, 0).games[9].end), late = cupRecords(L, cup(L, 3).start);
+    if (!early.pts || Number(early.pts.gameId.split("-")[2]) > 9 || early.pts.day !== 0) fail("cup records: a game that has not finished is in the book");
+    for (const k of ["pts", "reb", "ast", "tpm", "team", "margin"] as const) if ((late[k]?.v ?? 0) < (early[k]?.v ?? 0)) fail(`cup records: ${k} went down`);
+    console.log(`cup records after 3 days: ${late.pts!.v} pts by ${U.stintById.get(late.pts!.who!)!.player.name} · ${late.team!.v} team pts · +${late.margin!.v} · upset by ${late.upset?.v ?? 0} seeds`);
+  }
+  // a week away: only the last seven days are played
+  const away = settle(hourly.GL, order, newTeam(def, N, middling, "Middling", t0), t0 + 30 * DAY_MS);
+  if (away.w + away.l !== 7 * SCHEDULED_PER_DAY) fail(`ladder: ${away.w + away.l} games played after 30 days away`);
+  // a new roster keeps the rank and record, and old games still replay with the roster that played them
+  const swapped = withRoster(hourly.s, allTime, "All-Time Twelve");
+  if (swapped.pos !== hourly.s.pos || swapped.w !== hourly.s.w || swapped.cur !== 1 || withRoster(swapped, middling, "Middling").cur !== 0) fail("ladder: changing roster lost the team's standing");
+  const old = replayGame(L, swapped, swapped.log[0]);
+  if (!old || (swapped.log[0].home ? old.g.homeScore : old.g.awayScore) !== swapped.log[0].us) fail("ladder: an old game replays with the wrong roster");
+
+  const report = (label: string, r: ReturnType<typeof run>) =>
+    console.log(`ladder ${label.padEnd(28)} ${r.s.w}-${r.s.l} · best ${r.s.best} · rank by day: ${r.byDay.filter((_, i) => i % 2 === 0).join(" ")}`);
+  console.log(`ladder: ${N + 1} rungs · ${SCHEDULED_PER_DAY} scheduled and ${CALLS_PER_DAY} called games a day`);
+  report("all-time twelve, scheduled", run(allTime, "All-Time Twelve", 20, 3_600_000, false));
+  const best = run(allTime, "All-Time Twelve", 20, 3_600_000, true);
+  report("all-time twelve, + calls", best);
+  if (best.s.best > 10) fail(`ladder: the best possible roster only reached rank ${best.s.best} in 20 days`);
+  // on scheduled games alone a pool team's own roster should come to rest near that team's rung
+  const mid = run(middling, "Middling", 20, 3_600_000, false);
+  report("middling, scheduled", mid);
+  const rest = mid.byDay.slice(-10).reduce((t, v) => t + v, 0) / 10;
+  if (Math.abs(rest - (N >> 1)) > N * 0.3) fail(`ladder: a middling roster rests around rank ${Math.round(rest)} of ${N + 1}`);
+  // always calling out the furthest team on offer is a gamble, and a middling roster should not profit from it
+  const gambler = run(middling, "Middling", 20, 3_600_000, true);
+  report("middling, + calls (reach)", gambler);
+  if (gambler.s.best < 50) fail(`ladder: a middling roster gambled its way to rank ${gambler.s.best}`);
 }
 
 console.log(failures ? `\n${failures} failure(s)` : "\nall checks passed");

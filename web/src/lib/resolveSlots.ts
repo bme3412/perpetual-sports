@@ -1,5 +1,7 @@
+import { challengeById } from "./challenges";
 import { generate, type ObjectiveId } from "./optimizer";
 import type { RuleSet } from "./rules";
+import { decodeRoster, type SharedRoster } from "./share";
 import type { Stint, Universe } from "./types";
 import { POSITIONS } from "./types";
 
@@ -27,3 +29,12 @@ export function resolveSlots(
   return { roster, missing };
 }
 
+
+const OPEN_RULES: RuleSet = { candidate: [], roster: [{ kind: "uniquePlayer" }], prefer: [] };
+/** A share string as a roster and the name it goes by; null if the string does not decode. */
+export function rosterFromShare(U: Universe, share: string | null): { shared: SharedRoster; roster: Stint[]; name: string } | null {
+  const shared = decodeRoster(share);
+  if (!shared) return null;
+  const roster = resolveSlots(U, { rules: shared.r ?? OPEN_RULES, objective: shared.o, size: shared.n, ids: shared.ids, excluded: shared.x ?? [] }).roster;
+  return { shared, roster, name: shared.name ?? (shared.c ? challengeById(shared.c)?.title : null) ?? "Your roster" };
+}

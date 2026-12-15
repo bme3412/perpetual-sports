@@ -3,68 +3,6 @@
 import { createContext, useCallback, useContext, useEffect, useState, useSyncExternalStore } from "react";
 import { loadUniverse } from "./data";
 import type { Stint, Universe } from "./types";
-import type { ObjectiveId } from "./optimizer";
-import type { RuleSet } from "./rules";
-
-export interface SavedRoster {
-  id: string;
-  name: string;
-  challengeId: string | null;
-  rules: RuleSet;
-  objective: ObjectiveId;
-  size: number;
-  stintIds: string[]; // 0-4 starters (PG..C order), then bench
-  savedAt: number;
-}
-
-const KEY = "rosterlab.rosters.v1";
-
-// ---- localStorage-backed roster shelf (external store so every page sees the same list)
-let shelf: SavedRoster[] | null = null;
-const listeners = new Set<() => void>();
-const EMPTY: SavedRoster[] = [];
-function readShelf(): SavedRoster[] {
-  if (shelf) return shelf;
-  if (typeof window === "undefined") return EMPTY;
-  try {
-    const parsed: unknown = JSON.parse(localStorage.getItem(KEY) ?? "[]");
-    shelf = Array.isArray(parsed)
-      ? (parsed as SavedRoster[]).filter((r) => r && typeof r.id === "string" && Array.isArray(r.stintIds))
-      : [];
-  } catch {
-    shelf = [];
-  }
-  return shelf!;
-}
-function writeShelf(next: SavedRoster[]) {
-  shelf = next;
-  try {
-    localStorage.setItem(KEY, JSON.stringify(next));
-  } catch {
-    // storage full or unavailable (private mode): keep the in-memory shelf for this session
-  }
-  listeners.forEach((l) => l());
-}
-if (typeof window !== "undefined") {
-  window.addEventListener("storage", (e) => {
-    if (e.key !== KEY) return;
-    shelf = null; // another tab changed the shelf: re-read on next access
-    listeners.forEach((l) => l());
-  });
-}
-export function useShelf() {
-  const rosters = useSyncExternalStore(
-    (cb) => {
-      listeners.add(cb);
-      return () => listeners.delete(cb);
-    },
-    readShelf,
-    () => EMPTY,
-  );
-  const save = useCallback((r: SavedRoster) => writeShelf([r, ...readShelf().filter((x) => x.id !== r.id)].slice(0, 40)), []);
-  const remove = useCallback((id: string) => writeShelf(readShelf().filter((x) => x.id !== id)), []);
-  return { rosters, save, remove };
-}
 
 // ---- universe
 const Ctx = createContext<{ U: Universe | null; error: string | null; retry: () => void }>({

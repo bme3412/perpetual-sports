@@ -174,25 +174,3 @@ export interface SimulationEngine {
 }
 /** possession-v0 (lib/sim.ts): an exhibition model tuned for plausibility, not backtested. `a` is the home side. */
 export const SIMULATION_ENGINES: SimulationEngine[] = [{ id: SIM_ENGINE_ID, simulate: (a, b, rs, seed) => simulateGame(a, b, rs, seed) }];
-
-/** Decides a tournament pairing. The user is always an adjudicator; a registered SimulationEngine becomes
- *  one too, and its result is shown with its declared validation status, never as settled fact. */
-export interface Adjudicator {
-  id: string;
-  label: string;
-  /** null = this adjudicator needs a human decision */
-  decide(a: Stint[], b: Stint[], rs: RuleSetEra, seed: number): { winner: "a" | "b"; result: SimulationResult } | null;
-}
-export const USER_ADJUDICATOR: Adjudicator = { id: "user", label: "Your call", decide: () => null };
-export const ADJUDICATORS: Adjudicator[] = [
-  USER_ADJUDICATOR,
-  ...SIMULATION_ENGINES.map((e): Adjudicator => ({
-    id: e.id,
-    label: `Simulation: ${e.id}`,
-    decide: (a, b, rs, seed) => {
-      if (a.length < 5 || b.length < 5) return null; // a game needs five a side
-      const result = e.simulate(a, b, rs, seed);
-      return { winner: result.scoreA >= result.scoreB ? "a" : "b", result };
-    },
-  })),
-];

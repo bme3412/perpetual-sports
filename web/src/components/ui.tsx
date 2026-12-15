@@ -1,8 +1,36 @@
 "use client";
 import Link from "next/link";
+import { useLayoutEffect, useRef } from "react";
 import type { AttrKey, Stint, Universe } from "@/lib/types";
 import { ATTR_LABEL, heightLabel, seasonLabel } from "@/lib/types";
 import { useUniverse } from "@/lib/store";
+import { useFaces } from "@/lib/faces";
+import { Portrait } from "@/components/Portrait";
+
+export const reducedMotion = () => typeof window !== "undefined" && window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+
+/** A number that counts to its value when it appears or changes: a result landing. Still under reduced motion. */
+export function CountUp({ to, from = 0, ms = 900, className }: { to: number; from?: number; ms?: number; className?: string }) {
+  const ref = useRef<HTMLSpanElement>(null);
+  useLayoutEffect(() => {
+    const text = ref.current?.firstChild; // the text node React owns: only its value is touched
+    if (!text || from === to || reducedMotion()) return;
+    const t0 = performance.now();
+    let raf = 0;
+    text.nodeValue = String(from);
+    const step = (t: number) => {
+      const k = Math.min(1, (t - t0) / ms);
+      text.nodeValue = String(Math.round(from + (to - from) * (1 - (1 - k) ** 3)));
+      if (k < 1) raf = requestAnimationFrame(step);
+    };
+    raf = requestAnimationFrame(step);
+    return () => {
+      cancelAnimationFrame(raf);
+      text.nodeValue = String(to);
+    };
+  }, [to, from, ms]);
+  return <span ref={ref} className={className}>{to}</span>;
+}
 
 export const fmt = {
   pct: (v: number | null) => (v == null ? "—" : v.toFixed(3).replace(/^0/, "")),
@@ -54,7 +82,7 @@ export function Prov({ kind }: { kind: "observed" | "calculated" | "estimated" |
   return (
     <Link
       href={`/methodology#${kind}`}
-      className="label text-[0.62rem] text-muted underline decoration-dotted underline-offset-2 hover:text-accent"
+      className="label text-[0.68rem] text-muted underline decoration-dotted underline-offset-2 hover:text-accent"
       title={PROV_TEXT[kind]}
     >
       {map[kind]}
@@ -112,7 +140,7 @@ export function StatLine({ s }: { s: Stint }) {
     <div className="grid grid-cols-7 gap-y-3 border-y border-rule py-3">
       {cells.map(([k, v]) => (
         <div key={k}>
-          <div className="label text-[0.62rem] text-muted">{k}</div>
+          <div className="label text-[0.68rem] text-muted">{k}</div>
           <div className="num text-[0.95rem]">{v}</div>
         </div>
       ))}
@@ -143,19 +171,33 @@ export function Accolades({ s }: { s: Stint }) {
   );
 }
 
+/** The ink a player-season is printed in: the franchise colour, or sepia for the archive era. */
+const inkOf = (U: Universe, s: Stint) => (eraOf(s.season) === "archive" ? "#6b5537" : franchiseColor(U, s.fr));
+
 export function SeasonHead({ s, U, size = "md" }: { s: Stint; U: Universe; size?: "sm" | "md" | "lg" }) {
   const color = franchiseColor(U, s.fr);
   const big = size === "lg" ? "text-5xl" : size === "md" ? "text-3xl" : "text-xl";
+  const credit = useFaces()?.get(s.pid);
+  const px = size === "lg" ? 116 : size === "md" ? 76 : 0;
   return (
-    <div>
-      <div className="flex items-baseline gap-3">
-        <span className="num text-sm" style={{ color }}>{seasonLabel(s.season)}</span>
-        <span className="label text-muted">{s.teamName}{s.traded ? " · split season" : ""}</span>
-      </div>
-      <div className={`display ${big} mt-1`}>{s.player.name}</div>
-      <div className="label mt-2 text-muted">
-        {s.pos ?? "—"} · Age {fmt.int(s.age)} · {heightLabel(s.player.ht)} · {s.player.wt ? `${s.player.wt} lb` : "—"}
-        {s.player.draft ? ` · ${s.player.draft.year} draft, #${fmt.int(s.player.draft.pick)}` : s.player.undrafted === true ? " · Undrafted" : s.player.undrafted === null ? " · Draft record unknown" : ""}
+    <div className={px ? "flex items-start gap-4" : undefined}>
+      {px > 0 && <Portrait pid={s.pid} name={s.player.name} color={inkOf(U, s)} size={px} label={`Portrait of ${s.player.name}`} className="mt-1" />}
+      <div className="min-w-0">
+        <div className="flex items-baseline gap-3">
+          <span className="num text-sm" style={{ color }}>{seasonLabel(s.season)}</span>
+          <span className="label text-muted">{s.teamName}{s.traded ? " · split season" : ""}</span>
+        </div>
+        <div className={`display ${big} mt-1`}>{s.player.name}</div>
+        <div className="label mt-2 text-muted">
+          {s.pos ?? "—"} · Age {fmt.int(s.age)} · {heightLabel(s.player.ht)} · {s.player.wt ? `${s.player.wt} lb` : "—"}
+          {s.player.draft ? ` · ${s.player.draft.year} draft, #${fmt.int(s.player.draft.pick)}` : s.player.undrafted === true ? " · Undrafted" : s.player.undrafted === null ? " · Draft record unknown" : ""}
+        </div>
+        {px > 0 && credit && (
+          <div className="mt-1.5 text-[0.72rem] text-muted">
+            Photo: <a href={credit.u} target="_blank" rel="noreferrer" className="underline decoration-dotted underline-offset-2 hover:text-accent">{credit.a}</a>
+            {" · "}{credit.l} · cropped and toned · <Link href="/credits" className="underline decoration-dotted underline-offset-2 hover:text-accent">all credits</Link>
+          </div>
+        )}
       </div>
     </div>
   );
@@ -192,7 +234,8 @@ export function SeasonCard({
         {era === "modern" && <div className="h-[2px]" style={{ background: color }} />}
         <div className={compact ? "px-2.5 py-2" : "px-3 py-2.5"}>
           <div className="flex items-start justify-between gap-2">
-            <div className="min-w-0">
+            {!compact && <Portrait pid={s.pid} name={s.player.name} color={inkOf(U, s)} size={44} className="mt-0.5" />}
+            <div className="min-w-0 flex-1">
               <div className={`num ${compact ? "text-[0.68rem]" : "text-[0.72rem]"}`} style={{ color: era === "archive" ? "#6b5537" : color }}>
                 {seasonLabel(s.season)} · {s.team}
               </div>
@@ -201,11 +244,11 @@ export function SeasonCard({
             </div>
             <div className="text-right">
               <div className={`num ${compact ? "text-lg" : "text-2xl"} leading-none`} title={m.title}>{m.value == null ? "—" : Math.round(m.value)}</div>
-              <div className="label text-[0.55rem] text-muted">{m.label}</div>
+              <div className="label text-[0.68rem] text-muted">{m.label}</div>
             </div>
           </div>
           <div className="mt-1.5 flex items-center justify-between">
-            <span className="label text-[0.62rem] text-muted">{slotLabel ?? s.pos ?? "—"}</span>
+            <span className="label text-[0.68rem] text-muted">{slotLabel ?? s.pos ?? "—"}</span>
             <span className="num text-[0.68rem] text-ink-2">
               {fmt.one(s.ppg)}/{fmt.one(s.rpg)}/{fmt.one(s.apg)}
             </span>

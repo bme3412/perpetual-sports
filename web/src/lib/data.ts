@@ -68,9 +68,9 @@ export function loadUniverse(): Promise<Universe> {
 let leagueCache: Promise<import("./leagueDef").LeagueDef> | null = null;
 export function loadLeagueDef(): Promise<import("./leagueDef").LeagueDef> {
   if (!leagueCache) {
-    leagueCache = fetch("/data/league.json")
+    leagueCache = fetch("/data/pool.json")
       .then((r) => {
-        if (!r.ok) throw new Error(`league.json ${r.status}`);
+        if (!r.ok) throw new Error(`pool.json ${r.status}`);
         return r.json();
       })
       .catch((e) => {

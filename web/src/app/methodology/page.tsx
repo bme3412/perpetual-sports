@@ -1,6 +1,6 @@
 import Link from "next/link";
 
-export const metadata = { title: "Methodology — The Roster Almanac" };
+export const metadata = { title: "Methodology — Perpetual Sports" };
 
 // Static reference page. Numbers here mirror pipeline/build.py (method attr-v3); change both together.
 const PROVENANCE = [
@@ -97,28 +97,111 @@ export default function Methodology() {
         <li>Career facts include the BAA (1946–49). ABA statistics and awards are not included.</li>
       </ul>
 
-      <h2 id="league" className="display mt-10 scroll-mt-6 text-[1.9rem]">The league simulation</h2>
+      <h2 id="league" className="display mt-10 scroll-mt-6 text-[1.9rem]">The Daily Cup simulation</h2>
       <p className="mt-3">
-        The All-Time League, the Arena&apos;s best-of-seven and the Tournament Room&apos;s &ldquo;Simulate the rest&rdquo; all use one engine,
+        Every 24 hours is a new single-elimination cup of up to 128 teams, drawn from a pool of about 750: real single-season teams
+        (that year&apos;s twelve players by minutes), each franchise&apos;s best of each decade, colleges&apos; NBA alumni, the 30
+        all-time franchise rosters and the themed challenge rosters. Each day&apos;s field comes from one kind of team, with an Open Cup
+        every seventh day; a smaller field gives its top seeds byes. Seeds follow a roster rating (starters&apos; overall rating, plus a
+        quarter weight on the bench) with a little seeded noise, so the same teams do not always meet. The higher seed hosts, and games
+        are played under the home team&apos;s era rules. A day starts at 02:00 UTC: 9 pm Eastern in winter, 10 pm in summer.
+      </p>
+      <p className="mt-3">
+        A roster entered from the Lab as a wildcard is private. There is no server, so it takes one seed&apos;s place in that browser
+        only: its games exist for that viewer alone, and everyone else sees the cup without it.
+      </p>
+      <p className="mt-3">
+        The Ladder is one team of your own among the pool. The pool teams in rating order are the rungs, and a new team starts on the
+        bottom one. It plays three scheduled games a day against teams within 15% of its rank either side: beating a team above takes
+        that team&apos;s rung, and losing to a team below drops it to that team&apos;s rung. The expected results move it one rung: up
+        for beating a team below, down for losing to a team above. Twice a day you can also call out a team
+        up to a fifth of your rank above you: a win takes its rung, and a loss costs as many rungs as the win would have gained. Like a
+        wildcard, the team is kept in this browser only; scheduled games missed for more than a week are not played.
+      </p>
+      <p className="mt-3">
+        The cup, the Ladder and the Lab&apos;s &ldquo;Challenge the champion&rdquo; exhibitions use one engine,
         <span className="num"> possession-v0</span>. It plays each possession out: a turnover check (playmaking against defense), a shooter
         weighted by usage and scoring, a two- or three-point attempt, a make chance from the shooter&apos;s rating against the on-court
         defense and rim protection, free throws, offensive rebounds and assists. Each era sets the pace, the share of threes and how much each
-        skill counts; home games use the home team&apos;s era. A ten-man rotation plays fixed minutes. A small home edge and a small
-        &ldquo;rubber band&rdquo; (leaders ease off, trailers push) keep margins realistic.
+        skill counts. A ten-man rotation plays fixed minutes. A small home edge and a small &ldquo;rubber band&rdquo; (leaders ease off,
+        trailers push) keep margins realistic.
       </p>
       <p className="mt-3">
-        Every game is seeded, so the league is identical in every browser and replays the same way. The model is <em>tuned</em>, not{" "}
-        <em>validated</em>: a calibration script checks that scores per era, home win rate (about 55%), margins (about 13 points), overtime
-        rate and the spread of team records look like the NBA. It has not been backtested against real results, which is why every simulated
-        number is labelled &ldquo;Exhibition simulation · unvalidated model&rdquo; and no win probability is shown. Known gap: overtime is rarer
-        than in the NBA (about 3% against 6%), because end-of-game fouling and strategy are not modelled.
+        The engine keeps every possession in order: each shot, made or missed, each rebound, free-throw trip and turnover. That log is
+        what a game shows: the ten player cards, the score-margin line, the caption for each play, and the written account. The engine
+        defends as a team, so when a card is marked as contesting a missed shot it is simply the defender at the same position. The
+        arrow on a card compares a player&apos;s points so far with his real average that season, per minute played. Playback is paced,
+        not real time: it slows when a game is close and late and pauses before a shot that could tie or win it.
+        The ball that travels between the cards is illustration: the engine knows who passed, shot and rebounded, not where anyone stood. The account is assembled by fixed rules from the log (overtime, a late go-ahead basket, a comeback
+        from ten or more down, a decisive run, a wire-to-wire win, or one lopsided quarter, in that order of preference). Play clock times
+        are spaced evenly across possessions; the engine does not model the shot clock.
+      </p>
+      <p className="mt-3">
+        Every cup game is seeded, so the cup is identical in every browser and replays the same way. (An exhibition
+        against the champion is the exception: each one is a new game, so one result means little and the running record is what to read.) A game tips off at a fixed time
+        and plays for about eight minutes; afterwards it can be replayed. The model is <em>tuned</em>, not <em>validated</em>: a calibration
+        script checks that each starter on a real season team scores at about his real rate (shots are shared in proportion to usage rate), and that scores per era, home win rate (about 55%), margins (about 13 points), overtime rate and the spread of team
+        records over a balanced schedule look like the NBA. It has been checked against real results in one way only, by replaying real
+        seasons (see Forecasts below); a meeting of teams from different eras has no real result to check, which is why every simulated
+        number is still labelled &ldquo;Exhibition simulation · unvalidated model&rdquo;. Known gap: overtime is
+        rarer than in the NBA (about 3% against 6%), because end-of-game fouling and strategy are not modelled.
+      </p>
+
+      <h2 id="forecast" className="display mt-10 scroll-mt-24 text-[1.9rem]">Forecasts</h2>
+      <p className="mt-3">
+        A forecast is the engine itself run many times on one pairing. Before a game it is stated two ways. <em>This game</em> is 400
+        simulated games on the home team&apos;s court under its era&apos;s rules, as the game will be played. <em>Neutral terms</em> splits
+        the pairing evenly over both courts and both teams&apos; rule sets (1,600 games when the eras differ), because rules decide a
+        good deal: without a three-point line a modern team loses much of its edge. The best-of-seven figure is arithmetic on the
+        neutral number.
+      </p>
+      <p className="mt-3">
+        The win probability shown during a game starts from the forecast for that game and updates with the score and the time
+        left. It assumes a lead is pulled back a little, because the engine helps the trailing side. A script checks that stated
+        chances come true about that often: of games given 70% before tip-off, the favourite won 69%, and no band at any point in a
+        game was off by more than six points.
+      </p>
+      <p className="mt-3">
+        What a forecast is worth depends on the engine. Replaying each real season from 1951&ndash;52 to 2025&ndash;26 as a round robin of
+        its real teams, with no knowledge of their records, simulated wins track real wins at r = 0.84 within a season, with the right
+        spread between good and bad teams and an average miss of about five wins in 82. It is weaker before 1980 (r = 0.74), where the
+        box score records less. That backs a forecast between teams of the same era. Between eras nothing can be checked, and the
+        answer rests on the assumptions above.
+      </p>
+
+      <h2 className="display mt-10 text-[1.9rem]">Real teams are held to their records</h2>
+      <p className="mt-3">
+        The simulation builds a team from its players&apos; ratings, so on its own it cannot know that the 1995&ndash;96 Bulls won 72
+        games. Each of the 400 real single-season teams therefore carries an anchor: a small adjustment to shooting percentage, half on
+        its own shots and half off its opponents&apos;, fitted so that the team&apos;s average simulated margin against the other season
+        teams matches its real net rating (points per 100 possessions, taken as points per game). The anchor is the part of a real
+        team&apos;s results that individual ratings do not explain, such as fit, coaching and depth. It is calculated by simulation when the
+        team pool is built. All-time, decade, college, themed and Lab rosters never played together, so they have none.
+      </p>
+
+      <h2 className="display mt-10 text-[1.9rem]">Shelves and card lines</h2>
+      <p className="mt-3">
+        A shelf in the Roster Lab is a challenge&apos;s pool of player-seasons, showing each player&apos;s best eligible season in order of
+        the challenge&apos;s objective. The line on each card is assembled by fixed rules from observed stats and awards; nothing is
+        written by hand. One part is calculated: &ldquo;led the league&rdquo; means the highest per-game average among players who
+        appeared in 70% of the schedule, and the claim is dropped whenever anyone with 20 or more games averaged more. A traded
+        player&apos;s season is split across teams here, so a real leader is sometimes not named; a false one never is.
+      </p>
+
+      <h2 className="display mt-10 text-[1.9rem]">Portraits</h2>
+      <p className="mt-3">
+        Portraits are free-licensed photos from Wikimedia Commons, matched to players through Wikidata. Each is cropped to the face and
+        printed in the team&apos;s colour. A photo is left out when no face can be found, the face is too small or turned away, two
+        players share the frame, or the photo is dated more than ten years after the player retired; those players are shown by their
+        initials. A portrait is not tied to the season on the card: it is the one free photo that exists, whichever year it was
+        taken. <Link href="/credits" className="underline">Photo credits</Link>.
       </p>
 
       <h2 className="display mt-10 text-[1.9rem]">Limits</h2>
       <p className="mt-3">
         Normalization makes eras comparable, not equivalent. A 1960s rebound and a 2020s rebound were earned against different rules, rosters
-        and styles; the Matchup Arena&apos;s rule sets show how much each comparison depends on those assumptions. No win probability is shown
-        anywhere, because none has been validated. The attribute model has not yet been validated against award voting or plus-minus data.
+        and styles, and every comparison depends on those assumptions. Every rating is relative to the player&apos;s own season, which
+        treats all eras as equally strong; no adjustment is made for how deep each era&apos;s talent pool was. The attribute model has not yet been validated against award voting or plus-minus data.
       </p>
       <p className="mt-6 text-[0.9rem] italic text-muted">
         Source: Basketball-Reference.com via the sumitrodatta/bball-reference-datasets CSV mirror, plus curated tables for franchise lineage,

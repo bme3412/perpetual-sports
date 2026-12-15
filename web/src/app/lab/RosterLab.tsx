@@ -8,12 +8,16 @@ import {
 } from "@/lib/optimizer";
 import { type CandidateRule, type RosterRule, type RuleSet, describe, describeRoster, eligible, rosterCompliance } from "@/lib/rules";
 import { decodeRoster, encodeRoster } from "@/lib/share";
-import { useShelf, useUniverse } from "@/lib/store";
+import { useUniverse } from "@/lib/store";
+import { useLadderState } from "@/lib/useLadder";
 import { resolveSlots, slotName } from "@/lib/resolveSlots";
 import type { AttrKey, Stint, Universe } from "@/lib/types";
 import { ATTR_LABEL, POSITIONS, seasonLabel } from "@/lib/types";
 import { CourtSvg, SLOT_XY } from "@/components/Court";
-import { Accolades, AttrBars, Loading, Prov, RuleChip, SeasonCard, SeasonHead, StatLine, fmt } from "@/components/ui";
+import { Accolades, AttrBars, Loading, Prov, RuleChip, SeasonCard, SeasonHead, StatLine, eraOf, fmt, franchiseColor, reducedMotion } from "@/components/ui";
+import { Portrait } from "@/components/Portrait";
+import { Shelves } from "@/components/shelves";
+import type { ShelfCard } from "@/lib/shelves";
 import { ConstraintEditor } from "./ConstraintEditor";
 
 const SIZES = [5, 8, 12, 15] as const;
@@ -33,20 +37,33 @@ interface LabState {
 
 export function RosterLab() {
   const { U } = useUniverse();
+  const [myTeam, setMyTeam] = useLadderState();
   const params = useSearchParams();
   const router = useRouter();
   const cParam = params.get("c") || null;
   const challengeId = cParam ?? "franchise-bos";
   const challenge = challengeById(challengeId) ?? CHALLENGES[0];
   // the challenge this roster really belongs to; null for e.g. a league team (then `challenge` is only a fallback)
-  const savedId = params.get("r");
   const sharedParam = params.get("s");
-  const ownChallenge = cParam && challengeById(cParam) ? cParam : sharedParam || savedId ? null : challenge.id;
-  const { rosters: shelf, save } = useShelf();
-  // a roster without a challenge is titled by its own name, carried through share links and saves
-  const customName = ownChallenge
-    ? null
-    : (decodeRoster(sharedParam)?.name ?? shelf.find((r) => r.id === savedId)?.name.replace(/ \(alt \d+\)| · edited/g, "") ?? null);
+  const ownChallenge = cParam && challengeById(cParam) ? cParam : sharedParam ? null : challenge.id;
+  // a roster without a challenge is titled by its own name, carried through share links
+  const customName = ownChallenge ? null : (decodeRoster(sharedParam)?.name ?? null);
+  // team mode (?team=1): the roster on the table is this browser's Ladder team, being changed
+  const teamMode = params.get("team") === "1" && !!myTeam;
+  const teamQ = teamMode ? "&team=1" : "";
+  const [menu, setMenu] = useState(false);
+  const menuBox = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    if (!menu) return;
+    const out = (e: PointerEvent) => { if (!menuBox.current?.contains(e.target as Node)) setMenu(false); };
+    const esc = (e: KeyboardEvent) => { if (e.key === "Escape") setMenu(false); };
+    document.addEventListener("pointerdown", out);
+    document.addEventListener("keydown", esc);
+    return () => {
+      document.removeEventListener("pointerdown", out);
+      document.removeEventListener("keydown", esc);
+    };
+  }, [menu]);
 
   const [st, setSt] = useState<LabState | null>(null);
   const [selected, setSelected] = useState<string | null>(null);
@@ -56,6 +73,8 @@ export function RosterLab() {
   const [flash, setFlash] = useState<string | null>(null);
   const [pending, setPending] = useState<{ label: string; action: () => void } | null>(null);
   const [announce, setAnnounce] = useState("");
+  // a card picked off a shelf, waiting in the bar at the foot of the page to be swapped onto the roster
+  const [picked, setPicked] = useState<{ card: ShelfCard; shelf: string } | null>(null);
   const loadedKey = useRef<string | null>(null);
 
   const run = useCallback(
@@ -69,13 +88,13 @@ export function RosterLab() {
     [],
   );
 
-  // Initial load, in priority order: a shared link (?s=), a saved roster (?r=), or a fresh challenge roster.
+  // Initial load, in priority order: a shared link (?s=), or a fresh challenge roster.
   // State is seeded from the URL + async universe, so it must run in an effect. `loadedKey` stops a
-  // reload when the URL changes only because this page wrote it (save / share).
+  // reload when the URL changes only because this page wrote it (share).
   /* eslint-disable react-hooks/set-state-in-effect */
   useEffect(() => {
     if (!U) return;
-    const key = `${challengeId}|${savedId ?? ""}|${sharedParam ?? ""}`;
+    const key = `${challengeId}|${sharedParam ?? ""}`;
     if (loadedKey.current === key) return;
     if (loadedKey.current?.startsWith("self:") && loadedKey.current.slice(5) === key) {
       loadedKey.current = key;
@@ -83,12 +102,9 @@ export function RosterLab() {
     }
     loadedKey.current = key;
     const shared = decodeRoster(sharedParam);
-    const saved = savedId ? shelf.find((r) => r.id === savedId) : null;
     const src = shared
       ? { rules: shared.r ?? challenge.rules, objective: shared.o, size: shared.n, ids: shared.ids, excluded: shared.x ?? [] }
-      : saved
-        ? { rules: saved.rules, objective: saved.objective, size: saved.size, ids: saved.stintIds, excluded: [] }
-        : null;
+      : null;
     if (src) {
       const { roster, missing } = resolveSlots(U, src);
       setSt({ rules: src.rules, objective: src.objective, size: src.size, roster, excluded: src.excluded, edited: true, missing });
@@ -97,12 +113,12 @@ export function RosterLab() {
       run(U, challenge.rules, challenge.objective, challenge.size);
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [U, challengeId, savedId, sharedParam]);
+  }, [U, challengeId, sharedParam]);
   /* eslint-enable react-hooks/set-state-in-effect */
 
   useEffect(() => {
     if (!flash) return;
-    const t = setTimeout(() => setFlash(null), flash.startsWith("Saved") ? 6000 : 1800); // long enough to reach "View shelf"
+    const t = setTimeout(() => setFlash(null), 1800);
     return () => clearTimeout(t);
   }, [flash]);
 
@@ -216,24 +232,10 @@ export function RosterLab() {
       x: st.excluded.length ? st.excluded : undefined,
     });
 
-  const saveRoster = () => {
-    const id = savedId ?? `${ownChallenge ?? "custom"}-${Date.now().toString(36)}`;
-    save({
-      id, name: `${customName ?? challenge.title}${st.excluded.length ? ` (alt ${st.excluded.length})` : ""}${st.edited ? " · edited" : ""}`,
-      challengeId: ownChallenge, rules: st.rules, objective: st.objective, size: st.size,
-      stintIds: roster.map((s) => s.id), savedAt: Date.now(),
-    });
-    if (!savedId) {
-      loadedKey.current = `self:${challengeId}|${id}|`;
-      router.replace(`/lab?${ownChallenge ? `c=${ownChallenge}&` : ""}r=${id}`, { scroll: false });
-    }
-    setFlash("Saved to shelf ✓");
-  };
-
   const shareRoster = async () => {
     const s = shareParam();
-    loadedKey.current = `self:${challengeId}|${savedId ?? ""}|${s}`;
-    const path = `/lab?${ownChallenge ? `c=${ownChallenge}&` : ""}${savedId ? `r=${savedId}&` : ""}s=${s}`;
+    loadedKey.current = `self:${challengeId}|${s}`;
+    const path = `/lab?${ownChallenge ? `c=${ownChallenge}&` : ""}s=${s}${teamQ}`;
     router.replace(path, { scroll: false });
     try {
       await navigator.clipboard.writeText(`${window.location.origin}${path}`);
@@ -243,30 +245,85 @@ export function RosterLab() {
     }
   };
 
+  // team mode: what this roster changes about the team's current one
+  const current = teamMode ? (decodeRoster(myTeam!.rosters[myTeam!.cur])?.ids ?? []) : [];
+  const ids = roster.map((s) => s.id);
+  const diffIn = teamMode ? roster.filter((s) => !current.includes(s.id)) : [];
+  const diffOut = teamMode ? current.filter((id) => !ids.includes(id)).map((id) => U.stintById.get(id)).filter((s): s is Stint => !!s) : [];
+  const reordered = teamMode && !diffIn.length && !diffOut.length && ids.join() !== current.join();
+  const changed = diffIn.length > 0 || diffOut.length > 0 || reordered;
+  const saveTeam = () => {
+    if (!myTeam || roster.length < 5) return;
+    const at = myTeam.rosters.indexOf(shareParam());
+    const share = at >= 0 ? myTeam.rosters[at] : shareParam();
+    setMyTeam(at >= 0 ? { ...myTeam, cur: at } : { ...myTeam, rosters: [...myTeam.rosters, share], cur: myTeam.rosters.length });
+    router.push("/ladder");
+  };
+  // a card off a shelf waits in the tray until a slot is tapped; he replaces whoever holds it
+  const pickedOut = picked ? !eligible(picked.card.s, st.rules.candidate, U) : false;
+  // if he is already on the roster (in any season), that slot is the only one he can take
+  const pickedAt = picked ? roster.findIndex((r) => r.pid === picked.card.s.pid) : -1;
+  const placeAt = (i: number) => {
+    if (!picked || !roster[i] || (pickedAt >= 0 && pickedAt !== i)) return;
+    const c = picked.card.s;
+    setRoster(roster.map((r, j) => (j === i ? c : r)), `${c.player.name} ${seasonLabel(c.season)} replaces ${roster[i].player.name} at ${slotName(i)}`);
+    setSelected(c.id);
+    setPreview(null);
+    setPicked(null);
+  };
+  const toCourt = () => document.getElementById("lab-court")?.scrollIntoView({ behavior: reducedMotion() ? "auto" : "smooth", block: "start" });
+  const openSlot = (id: string) => {
+    setSelected(id);
+    toCourt();
+  };
+  const rosterPids = new Set(roster.map((s) => s.pid));
+  // shelves lead the page when it is opened to browse; a team being edited or a shared roster keeps its court on top
+  const shelvesFirst = !teamMode && !sharedParam;
+  const shelves = (
+    <div className={shelvesFirst ? "rule-heavy pb-10 pt-6" : "mt-10 rule-heavy pt-6"}>
+      <Shelves
+        U={U}
+        pickedId={picked?.card.s.id ?? null}
+        rosterPids={rosterPids}
+        onPick={(card, shelf) => setPicked((p) => (p?.card.s.id === card.s.id ? null : { card, shelf: shelf.challenge.title }))}
+        onBuild={(id) => guarded("Switch challenge", () => { setPicked(null); router.push(`/lab?c=${id}${teamQ}`); window.scrollTo({ top: 0 }); })}
+      />
+    </div>
+  );
+  const playable = roster.length >= 5;
+  const exits = [
+    ...(teamMode ? [] : [{
+      href: `/ladder?team=${playable ? shareParam() : ""}`, title: myTeam ? `Give it to ${myTeam.name}` : "The Ladder",
+      note: myTeam ? "Your team keeps its rung and record and plays on with this roster." : "It becomes your team: bottom rung, three games a day, climb from there.",
+    }]),
+    { href: `/league?enter=${playable ? shareParam() : ""}`, title: "The Daily Cup", note: "Enter it in the bracket as a wildcard, in this browser only." },
+    { href: `/challenge?${ownChallenge ? `c=${ownChallenge}&` : ""}s=${playable ? shareParam() : ""}`, title: "The champions", note: "One exhibition game against the reigning cup winners." },
+  ];
+
   const ok = compliance.every((c) => c.ok);
   const value = rosterValue(roster, allScores, obj);
   const valueDelta = previewRoster ? rosterValue(previewRoster, allScores, obj) - value : null;
   const benchByPos = groupBench(roster);
 
   return (
-    <div className="pt-8">
+    <div className="pb-16 pt-8">
       <p className="sr-only" aria-live="polite">{announce}</p>
       {/* ------------------------------------------------ header */}
       <section className="grid grid-cols-1 gap-6 pb-6 lg:grid-cols-12 lg:gap-8">
         <div className="lg:col-span-7">
           <div className="flex flex-wrap items-baseline gap-x-4 gap-y-1">
-            <div className="kicker">{customName ? "Custom roster" : challenge.category}</div>
+            <div className="kicker">{teamMode ? `Your team · No. ${myTeam!.pos + 1} · ${myTeam!.w}–${myTeam!.l}` : customName ? "Custom roster" : challenge.category}</div>
             <label className="sr-only" htmlFor="challenge-picker">Switch challenge</label>
             <select
               id="challenge-picker"
               value={ownChallenge ?? ""}
               onChange={(e) => {
                 const id = e.target.value;
-                guarded("Switch challenge", () => router.push(`/lab?c=${id}`));
+                guarded("Switch challenge", () => router.push(`/lab?c=${id}${teamQ}`));
               }}
               className="label cursor-pointer border-b border-dashed border-muted bg-transparent py-0.5 text-[0.7rem] text-muted hover:text-ink"
             >
-              {!ownChallenge && <option value="" disabled>Switch challenge…</option>}
+              {!ownChallenge && <option value="" disabled>{teamMode ? "Start again from a challenge…" : "Switch challenge…"}</option>}
               {CATEGORIES.map((cat) => (
                 <optgroup key={cat} label={cat}>
                   {CHALLENGES.filter((c) => c.category === cat && c.status === "ready").map((c) => (
@@ -276,7 +333,18 @@ export function RosterLab() {
               ))}
             </select>
           </div>
-          <h1 className="display mt-2 text-[2.4rem] md:text-[3.4rem]">{customName ?? challenge.title}</h1>
+          <h1 className="display mt-2 text-[2.4rem] md:text-[3.4rem]">{teamMode ? myTeam!.name : customName ?? challenge.title}</h1>
+          {teamMode && (
+            <p className="mt-3 max-w-2xl border-l-2 border-accent pl-3 text-[1rem] leading-snug" aria-live="polite">
+              {!changed ? <span className="italic text-muted">This is the roster your team plays with now. Substitute, drag or regenerate, then save.</span> : reordered ? "Same twelve, a different line-up." : (
+                <>
+                  {diffIn.length > 0 && <><span className="label mr-1.5 text-[0.68rem] text-ok">In</span>{diffIn.map((s) => `${s.player.name} ${seasonLabel(s.season)}`).join(", ")}</>}
+                  {diffIn.length > 0 && diffOut.length > 0 && <span className="mx-2 text-muted">·</span>}
+                  {diffOut.length > 0 && <><span className="label mr-1.5 text-[0.68rem] text-bad">Out</span><span className="text-muted">{diffOut.map((s) => `${s.player.name} ${seasonLabel(s.season)}`).join(", ")}</span></>}
+                </>
+              )}
+            </p>
+          )}
           <div className="mt-4 flex flex-wrap gap-2">
             {st.rules.candidate.map((r, i) => (
               <RuleChip key={`c${i}`} text={describe(r, U)} onRemove={() => removeCandidate(i)} />
@@ -343,19 +411,33 @@ export function RosterLab() {
             <button type="button" onClick={alternativeRoster} disabled={!roster.length} className="label border border-ink px-3 py-2 text-[0.75rem] hover:bg-wood disabled:opacity-40">
               Alternative roster
             </button>
-            <button type="button" onClick={saveRoster} className="label bg-ink px-3 py-2 text-[0.75rem] text-paper hover:bg-accent">
-              Save roster
-            </button>
             <button type="button" onClick={shareRoster} className="label border border-ink px-3 py-2 text-[0.75rem] hover:bg-wood">
               Share link
             </button>
-            <Link href={`/arena?as=${shareParam()}&bc=franchise-lal`} className="label border border-ink px-3 py-2 text-[0.75rem] hover:bg-wood">
-              Compare →
-            </Link>
+            {teamMode && (
+              <button type="button" onClick={saveTeam} disabled={!playable || !changed} title={!playable ? "A team needs five players" : undefined} className="label bg-ink px-3 py-2 text-[0.75rem] text-paper hover:bg-accent">
+                Save to my team →
+              </button>
+            )}
+            <div ref={menuBox} className="relative">
+              <button type="button" disabled={!playable} title={!playable ? "A game needs five players" : undefined} aria-haspopup="menu" aria-expanded={menu} onClick={() => setMenu((v) => !v)}
+                className={`label px-3 py-2 text-[0.75rem] ${teamMode ? "border border-ink hover:bg-wood" : "bg-ink text-paper hover:bg-accent"}`}>
+                {teamMode ? "Play it elsewhere" : "Play this team"} <span aria-hidden="true">▾</span>
+              </button>
+              {menu && (
+                <div role="menu" aria-label="Where to play this team" className="absolute right-0 z-20 mt-1 w-[19rem] border border-ink bg-sheet shadow-[3px_3px_0_var(--ink)]">
+                  {exits.map((x, i) => (
+                    <Link key={x.title} href={x.href} role="menuitem" autoFocus={i === 0} className="block border-b border-rule px-3 py-2.5 last:border-b-0 hover:bg-wood/60 focus-visible:bg-wood/60">
+                      <span className="display block text-[1.1rem] leading-tight">{x.title} <span aria-hidden="true">→</span></span>
+                      <span className="mt-0.5 block text-[0.88rem] leading-snug text-muted">{x.note}</span>
+                    </Link>
+                  ))}
+                </div>
+              )}
+            </div>
           </div>
           <div className="label h-4 text-[0.7rem] text-ok" aria-live="polite">
             {flash}
-            {flash?.startsWith("Saved") && <Link href="/shelf" className="ml-2 text-ink underline decoration-accent underline-offset-2">View shelf →</Link>}
           </div>
         </div>
       </section>
@@ -381,8 +463,10 @@ export function RosterLab() {
 
       {st.diagnosis && <DiagnosisPanel d={st.diagnosis} size={st.size} filled={roster.length} />}
 
+      {shelvesFirst && shelves}
+
       {/* ------------------------------------------------ court + detail */}
-      <section className="grid grid-cols-1 gap-8 rule-heavy pt-6 lg:grid-cols-12">
+      <section id="lab-court" className="grid scroll-mt-4 grid-cols-1 gap-8 rule-heavy pt-6 lg:grid-cols-12">
         <div className="lg:col-span-7">
           {/* small screens: the court is too narrow for five cards, so starters stack by position */}
           <div className="grid grid-cols-2 gap-3 sm:hidden">
@@ -415,7 +499,7 @@ export function RosterLab() {
                   onDrop={onDrop(i)}
                   aria-label={`${pos} slot`}
                 >
-                  <div className="label mb-1 text-center text-[0.65rem] text-[#6b5537]">{pos}</div>
+                  <div className="label mb-1 text-center text-[0.68rem] text-[#6b5537]">{pos}</div>
                   {s ? (
                     <div className={showPreview ? "outline-2 outline-dashed outline-accent outline-offset-4" : ""}>
                       <SeasonCard
@@ -446,7 +530,7 @@ export function RosterLab() {
               <div className="grid grid-cols-2 gap-3 sm:grid-cols-5">
                 {benchByPos.map(({ pos, items }) => (
                   <div key={pos}>
-                    <div className="label mb-1 text-[0.65rem] text-muted">{pos} · starter {starterAt(roster, pos)}</div>
+                    <div className="label mb-1 text-[0.68rem] text-muted">{pos} · starter {starterAt(roster, pos)}</div>
                     <div className="space-y-2">
                       {items.map(({ s, idx }) => (
                         <div key={s.id} onDragOver={(e) => e.preventDefault()} onDrop={onDrop(idx)}>
@@ -588,6 +672,63 @@ export function RosterLab() {
           </ul>
         </div>
       </section>
+
+      {!shelvesFirst && shelves}
+
+      {/* ------------------------------------------------ the tray: the roster, always in reach */}
+      <div className="fixed inset-x-0 bottom-0 z-30 border-t-2 border-ink bg-sheet shadow-[0_-6px_24px_rgba(23,21,15,0.12)]" role="region" aria-label="Your roster">
+        <div className="mx-auto flex max-w-[1440px] flex-wrap items-center gap-x-5 gap-y-2 px-4 py-2.5 md:px-8">
+          {picked ? (
+            <div className="flex min-w-0 basis-full items-center gap-3 lg:basis-[26rem]">
+              <Portrait pid={picked.card.s.pid} name={picked.card.s.player.name} size={44}
+                color={eraOf(picked.card.s.season) === "archive" ? "#6b5537" : franchiseColor(U, picked.card.s.fr)} />
+              <div className="min-w-0 flex-1">
+                <div className="display truncate text-[1.2rem] leading-tight">
+                  {picked.card.s.player.name} <span className="num text-[0.72rem] text-muted">{seasonLabel(picked.card.s.season)} {picked.card.s.team}</span>
+                </div>
+                <div className={`text-[0.85rem] leading-snug ${pickedOut ? "italic text-bad" : "text-accent"}`} aria-live="polite">
+                  {pickedAt >= 0
+                    ? `Already on this roster: he can only take his own slot (${slotName(pickedAt)}).`
+                    : pickedOut ? "Outside this roster\u2019s constraints. Tap a slot to place him anyway." : "Tap a slot to place him."}
+                </div>
+              </div>
+              <button type="button" onClick={() => setPicked(null)} className="label flex-none border border-ink px-2.5 py-1.5 text-[0.7rem] hover:bg-wood">Put back</button>
+            </div>
+          ) : (
+            <div className="min-w-0 basis-full lg:basis-[14rem]">
+              <div className="label text-[0.66rem] text-muted">Your roster · {obj.label}</div>
+              <div className="flex items-baseline gap-3">
+                <span className="num text-[1.15rem] leading-tight">{value.toFixed(1)}</span>
+                <span className={`label text-[0.68rem] ${ok ? "text-ok" : "text-bad"}`}>{ok ? "Valid" : "Breaks a constraint"}</span>
+              </div>
+            </div>
+          )}
+          <ol className="-my-1 flex min-w-0 flex-1 gap-1.5 overflow-x-auto py-1" aria-label={picked ? "Slots: choose one for the picked player" : "Roster slots"}>
+            {roster.map((r, i) => {
+              const blocked = !!picked && pickedAt >= 0 && pickedAt !== i;
+              const isSel = !picked && r.id === sel?.id;
+              return (
+                <li key={r.id} className={`flex-none ${i === 5 ? "ml-2 border-l border-rule pl-3" : ""}`}>
+                  <button
+                    type="button"
+                    disabled={blocked}
+                    onClick={() => (picked ? placeAt(i) : openSlot(r.id))}
+                    title={picked ? `Replace ${r.player.name} (${slotName(i)})` : `${r.player.name}, ${seasonLabel(r.season)} · ${slotName(i)}`}
+                    className={`flex items-center gap-1.5 border py-1 pl-1 pr-2 text-left disabled:opacity-30 ${picked ? "border-dashed border-accent hover:bg-wood" : isSel ? "border-ink" : "border-rule hover:border-ink"}`}
+                  >
+                    <Portrait pid={r.pid} name={r.player.name} size={30} color={eraOf(r.season) === "archive" ? "#6b5537" : franchiseColor(U, r.fr)} />
+                    <span className="leading-none">
+                      <span className="label block text-[0.6rem] text-muted">{i < 5 ? POSITIONS[i] : i + 1}</span>
+                      <span className="block max-w-[6.5rem] truncate text-[0.85rem]">{r.player.name.split(" ").slice(1).join(" ") || r.player.name}</span>
+                    </span>
+                  </button>
+                </li>
+              );
+            })}
+          </ol>
+          <button type="button" onClick={toCourt} className="label flex-none border border-ink px-3 py-2 text-[0.72rem] hover:bg-wood">Open team</button>
+        </div>
+      </div>
     </div>
   );
 }
@@ -680,7 +821,6 @@ function DetailPanel({
       <SeasonHead s={s} U={U} size="lg" />
       <div className="mt-3 flex flex-wrap items-center justify-between gap-2">
         <Accolades s={s} />
-        <Link href={`/time-machine?p=${s.pid}`} className="label text-[0.7rem] text-accent hover:underline">All seasons →</Link>
       </div>
 
       <div className="mt-3 flex items-center gap-2">

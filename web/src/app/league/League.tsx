@@ -1,192 +1,307 @@
 "use client";
 import Link from "next/link";
-import { useSearchParams } from "next/navigation";
+import { useRouter, useSearchParams } from "next/navigation";
 import { useMemo } from "react";
 import {
-  PLAYOFF_ROUNDS, REG_DAYS, ROUND_NAMES, SEASON_DAYS, findGame, headlines, latestResults, leaders, nickname, pastChampions,
-  phaseOf, rankConference, regularSchedule, seasonState, seriesLine, timeOfGameDay, upcoming, type League as LeagueT,
-  type SeasonState, type Series,
+  HISTORY_DAYS, ROUND_GAME, ROUND_NAMES, champions, championAt, cup, cupNumber, cupRecords, findGame, finish, matchupKnown, nickname, standing, statusOf,
+  teamBox, teamGames, wildcardSlot, type League as LeagueT, type Tournament,
 } from "@/lib/league";
+import type { TeamKind } from "@/lib/leagueDef";
+import { ladderOrder, rankOfIndex } from "@/lib/ladder";
 import { encodeRoster } from "@/lib/share";
-import { useLeague } from "@/lib/useLeague";
+import { rosterFromShare } from "@/lib/resolveSlots";
+import { useLadderState } from "@/lib/useLadder";
+import { useLeague, type Wildcard } from "@/lib/useLeague";
 import { seasonLabel } from "@/lib/types";
 import { Loading, fmt } from "@/components/ui";
-import { BoxScore, Countdown, FinalCard, HeadlineList, SimLabel, StandingsTable, TeamTag, UpcomingCard, eraName, phaseText } from "@/components/league";
+import { Bracket, GameCard } from "@/components/bracket";
+import { GameStage } from "@/components/game";
+import { Countdown, SimLabel, TeamTag, eraName, tipText } from "@/components/league";
+import { LineupCourt } from "@/components/Court";
+
+const KIND_LABEL: Record<TeamKind, string> = {
+  season: "A real single-season team", decade: "A franchise's best of one decade", college: "College alumni",
+  franchise: "An all-time franchise roster", themed: "A themed roster",
+};
 
 export function League() {
-  const { L, g, now, snapshot, leagueError, retryLeague } = useLeague();
+  const { L, base, now, day, T, wildcard, setEntry, leagueError, retryLeague } = useLeague();
   const params = useSearchParams();
   const team = params.get("t");
   const gameId = params.get("g");
-  if (!L || g == null || now == null || !snapshot) return <Loading what="the league" failed={{ error: leagueError, retry: retryLeague }} />;
-  const st = snapshot.state;
-  if (gameId) return <GameView L={L} id={gameId} current={st} />;
-  if (team && L.teamById.has(team)) return <TeamView L={L} id={team} st={st} />;
+  const enter = params.get("enter");
+  if (!L || !base || now == null || day == null || !T) return <Loading what="the cup" failed={{ error: leagueError, retry: retryLeague }} />;
+  if (enter) return <EnterView base={base} now={now} share={enter} setEntry={setEntry} />;
+  if (gameId) return <GameView L={L} id={gameId} now={now} today={T} />;
+  if (team && L.teamById.has(team)) return <TeamView L={L} base={base} id={team} T={T} now={now} />;
 
-  const last = latestResults(st);
-  const next = upcoming(L, st);
-  const nextAt = timeOfGameDay(L.def, g + 1);
-  const phase = phaseOf(st.daysPlayed);
+  // any cup in recent history: ?d=
+  const asked = params.get("d") == null ? NaN : Number(params.get("d"));
+  const shown = Number.isInteger(asked) && asked >= Math.max(0, day - HISTORY_DAYS) && asked < day ? asked : day;
+  return (
+    <>
+      {shown === day && wildcard && <WildcardBanner L={L} T={T} now={now} name={wildcard.name} leave={() => setEntry(null)} />}
+      <CupView L={shown === day ? L : base} T={shown === day ? T : cup(base, shown)} now={now} today={day} />
+    </>
+  );
+}
+
+/** Shown wherever this browser's private copy of the cup is on screen. */
+export function WildcardBanner({ L, T, now, name, leave }: { L: LeagueT; T: Tournament; now: number; name: string; leave: () => void }) {
+  const id = T.wildcard!.id;
+  const s = standing(T, id, now);
+  const nextGame = teamGames(T, id, now).find((g) => g.end > now);
+  return (
+    <div className="mt-6 flex flex-wrap items-baseline justify-between gap-x-6 gap-y-2 border-l-4 border-accent-2 bg-sheet px-4 py-3">
+      <p className="text-[1rem] leading-snug">
+        <span className="font-semibold">Your bracket.</span> {name} is playing as the {T.wildcard!.seed} seed. Games on its path are yours alone;
+        everyone else sees the cup without it.{" "}
+        {s.state === "champion" ? "It won the cup."
+          : s.state === "out" ? `It went out in the ${ROUND_NAMES[s.round].toLowerCase()} to the ${nickname(L, s.by!)}.`
+          : nextGame ? <Link href={`/league?g=${nextGame.id}`} className="underline decoration-accent underline-offset-2">{statusOf(nextGame, now) === "live" ? "It is on the floor now." : `Its next game tips off at ${tipText(nextGame.tip)}.`}</Link>
+          : `It is through to the ${ROUND_NAMES[s.round].toLowerCase()}; its opponent is not decided yet.`}
+      </p>
+      <button type="button" onClick={leave} className="label border border-ink px-3 py-1.5 text-[0.68rem] hover:bg-wood">Leave the cup</button>
+    </div>
+  );
+}
+
+/** Confirm entering a Lab roster (a share string) into a cup as this browser's wildcard. */
+function EnterView({ base, now, share, setEntry }: { base: LeagueT; now: number; share: string; setEntry: (w: Wildcard | null) => void }) {
+  const router = useRouter();
+  const own = useMemo(() => rosterFromShare(base.U, share), [base, share]);
+  const minute = Math.floor(now / 60_000);
+  const slot = useMemo(() => wildcardSlot(base, minute * 60_000 + 60_000), [base, minute]); // a minute's grace before a tip-off
+  const T = cup(base, slot.day);
+  const seed = slot.seed ?? T.seeds.length;
+  const first = T.games.find((g) => g.awaySeed === seed || g.homeSeed === seed);
+  const today = slot.seed != null;
+  if (!own || own.roster.length < 5) {
+    return <p className="mt-16 max-w-xl text-[1.2rem] italic text-muted">That roster can&apos;t be entered: a team needs at least five players. <Link href="/lab" className="underline">Back to the Lab</Link></p>;
+  }
+  const away = first ? first.awaySeed === seed : false;
+  const bench = own.roster.slice(5);
+  return (
+    <div className="pt-10">
+      <Link href={`/lab?s=${share}`} className="label text-[0.7rem] text-muted hover:text-ink">← Back to the Lab</Link>
+      <div className="mt-3 grid grid-cols-1 gap-x-12 gap-y-8 lg:grid-cols-12">
+        <div className="lg:col-span-6">
+          <div className="kicker">Enter the cup · {today ? "today" : "tomorrow"}</div>
+          <h1 className="display mt-2 text-[2.2rem] leading-[1.02] md:text-[3.2rem]">{own.name} in {today ? "today's" : "tomorrow's"} {T.theme.title.replace(/^The /, "")}</h1>
+          <p className="mt-4 text-[1.1rem] leading-relaxed text-ink-2">
+            Your roster takes the place of the {seed} seed{first ? <>, the {nickname(base, away ? first.away : first.home)}</> : null}.
+            {!today && " Today's first round is already over, so the entry is for the next cup."}
+          </p>
+          {first && (
+            <div className="mt-6 border border-ink bg-sheet p-4">
+              <div className="label flex items-baseline justify-between gap-3 text-[0.68rem] text-muted">
+                <span>First game · {tipText(first.tip)}{today ? "" : " tomorrow"}</span>
+                <span>{away ? "Away" : "At home"}</span>
+              </div>
+              <div className="mt-2 flex flex-wrap items-center justify-between gap-x-6 gap-y-2">
+                <span className="flex items-baseline gap-3">
+                  <span className="num text-[1.5rem] leading-none text-muted">{away ? first.homeSeed : first.awaySeed}</span>
+                  <TeamTag L={base} id={away ? first.home : first.away} size="lg" />
+                </span>
+                <span className="text-right">
+                  <span className="label block text-[0.68rem] text-muted">Tips off in</span>
+                  <span className="display text-[1.6rem]"><Countdown to={first.tip} now={now} /></span>
+                </span>
+              </div>
+              <p className="mt-2 text-[0.9rem] text-muted">The {away ? first.homeSeed : first.awaySeed} seed. Lose and you are out; win and the bracket is yours to follow.</p>
+            </div>
+          )}
+          <div className="mt-6 flex flex-wrap gap-3">
+            <button type="button" onClick={() => { setEntry({ day: slot.day, seed: slot.seed, share }); router.replace("/league"); }} className="label bg-ink px-5 py-3 text-[0.85rem] text-paper hover:bg-accent">
+              Enter {today ? "today's" : "tomorrow's"} cup →
+            </button>
+            <Link href={`/lab?s=${share}`} className="label border border-ink px-5 py-3 text-[0.85rem] hover:bg-wood">Not now</Link>
+          </div>
+          <p className="mt-4 text-[0.92rem] leading-relaxed text-muted">
+            This happens in this browser only. There is no server, so nobody else sees your team: its games are played for you, and if it
+            wins, your bracket differs from everyone else&apos;s from that point on. Entering replaces any roster you entered before.
+          </p>
+        </div>
+        <div className="lg:col-span-6">
+          <LineupCourt roster={own.roster} />
+          {bench.length > 0 && (
+            <p className="mt-3 text-[0.98rem] leading-relaxed text-ink-2">
+              <span className="label mr-2 text-[0.68rem] text-muted">Bench</span>
+              {bench.map((p) => p.player.name).join(" · ")}
+            </p>
+          )}
+        </div>
+      </div>
+    </div>
+  );
+}
+
+function CupView({ L, T, now, today }: { L: LeagueT; T: Tournament; now: number; today: number }) {
+  const champ = championAt(T, now);
+  const played = T.games.filter((g) => g.end <= now).length;
+  const cols = 4;
+  const per = Math.ceil(T.seeds.length / cols);
   return (
     <div className="pt-10">
       <div className="flex flex-wrap items-end justify-between gap-4">
         <div>
-          <div className="kicker">The All-Time League</div>
-          <h1 className="display mt-2 text-[2.6rem] md:text-[3.8rem]">{phaseText(st)}</h1>
+          <div className="kicker">The Daily Cup · No. {cupNumber(T.day)}</div>
+          <h1 className="display mt-2 text-[2.6rem] md:text-[3.8rem]">{T.theme.title}</h1>
           <p className="mt-2 max-w-2xl text-[1.05rem] text-ink-2">
-            Every franchise&apos;s all-time roster, playing a simulated season that never stops. Four game days a day; home games are played
-            under the home team&apos;s era rules.
+            {T.theme.blurb} {T.seeds.length} teams, single elimination, games back to back until a champion is crowned. The higher seed
+            hosts under its own era&apos;s rules.
           </p>
         </div>
         <div className="text-right">
-          <div className="label text-muted">Next results in</div>
-          <div className="display text-[2rem]"><Countdown to={nextAt} now={now} /></div>
-          <SimLabel />
+          <div className="label text-muted">{champ ? "Champions" : `${played} of ${T.games.length} games played`}</div>
+          {champ && <div className="mt-1"><TeamTag L={L} id={champ} size="lg" /></div>}
+          <div className="mt-2 flex justify-end gap-4">
+            {T.day > Math.max(0, today - HISTORY_DAYS) && <Link href={`/league?d=${T.day - 1}`} className="label text-[0.7rem] text-accent hover:underline">← No. {cupNumber(T.day - 1)}</Link>}
+            {T.day < today && <Link href={T.day + 1 === today ? "/league" : `/league?d=${T.day + 1}`} className="label text-[0.7rem] text-accent hover:underline">{T.day + 1 === today ? "Today's cup" : `No. ${cupNumber(T.day + 1)}`} →</Link>}
+          </div>
         </div>
       </div>
 
       <section className="rule-heavy mt-8 pt-6">
-        <h2 className="display text-[1.8rem]">{last.length ? "Latest results" : "Opening night"}</h2>
-        {last.length > 0 && (
-          <div className="mt-4 grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-5">
-            {last.map((x) => <FinalCard key={x.id} L={L} g={x} showRecap={false} />)}
-          </div>
-        )}
-        {next.length > 0 && (
-          <>
-            <h3 className="label mt-6 text-muted">Next game day · <Countdown to={nextAt} now={now} /></h3>
-            <div className="mt-2 grid grid-cols-2 gap-3 md:grid-cols-3 lg:grid-cols-5">
-              {next.map((x, i) => <UpcomingCard key={i} L={L} {...x} />)}
-            </div>
-          </>
-        )}
-      </section>
-
-      {phase !== "regular" && st.series.length > 0 && <Bracket L={L} st={st} />}
-
-      <section className="rule-heavy mt-10 grid grid-cols-1 gap-10 pt-6 lg:grid-cols-2">
-        {(["East", "West"] as const).map((conf) => (
-          <div key={conf}>
-            <h2 className="display text-[1.8rem]">{conf}ern Conference</h2>
-            <div className="label mb-2 text-muted">Top eight make the playoffs</div>
-            <StandingsTable L={L} rows={rankConference(L, st.records, conf)} />
-          </div>
-        ))}
+        <Bracket key={T.day} L={L} T={T} now={now} />
+        <div className="mt-3 flex flex-wrap gap-x-6 gap-y-1 text-[0.85rem] italic text-muted">
+          <span>Each finished game shows its score-margin line. Click any game to watch it.</span>
+          <SimLabel />
+        </div>
       </section>
 
       <section className="rule-heavy mt-10 grid grid-cols-1 gap-10 pt-6 lg:grid-cols-12">
-        <div className="lg:col-span-4">
-          <h2 className="display text-[1.8rem]">Storylines</h2>
-          <div className="mt-3"><HeadlineList items={headlines(L, st)} /></div>
-        </div>
-        <div className="lg:col-span-5">
-          <h2 className="display text-[1.8rem]">League leaders</h2>
-          <div className="mt-3 grid grid-cols-1 gap-6 sm:grid-cols-3">
-            {(["pts", "reb", "ast"] as const).map((k) => (
-              <div key={k}>
-                <div className="label mb-1 text-muted">{k === "pts" ? "Points" : k === "reb" ? "Rebounds" : "Assists"} per game</div>
-                <ol className="space-y-1 text-[0.92rem]">
-                  {leaders(L, st, k).map((x) => (
-                    <li key={x.stint.id} className="flex justify-between gap-2 border-b border-rule pb-0.5">
-                      <span className="truncate">{x.stint.player.name.split(" ").slice(-1)[0]} <span className="text-[0.75rem] text-muted">{nickname(L, x.team)}</span></span>
-                      <span className="num">{fmt.one(x.value)}</span>
+        <div className="lg:col-span-8">
+          <h2 className="display text-[1.8rem]">The field</h2>
+          <div className="mt-3 grid grid-cols-1 gap-x-6 sm:grid-cols-2 xl:grid-cols-4">
+            {Array.from({ length: cols }, (_, c) => (
+              <ol key={c}>
+                {T.seeds.slice(c * per, (c + 1) * per).map((id, i) => {
+                  const s = standing(T, id, now);
+                  return (
+                    <li key={id} className="flex items-center justify-between gap-2 border-b border-rule py-1">
+                      <span className="flex min-w-0 items-center gap-2 overflow-hidden whitespace-nowrap"><span className="num w-6 shrink-0 text-right text-xs text-muted">{c * per + i + 1}</span><TeamTag L={L} id={id} size="sm" /></span>
+                      <span className={`label shrink-0 text-[0.68rem] ${s.state === "out" ? "text-muted" : "text-ink"}`}>
+                        {s.state === "champion" ? "Champion" : s.state === "alive" ? "In" : `Out · ${ROUND_NAMES[s.round].replace("Round of ", "R")}`}
+                      </span>
                     </li>
-                  ))}
-                </ol>
-              </div>
+                  );
+                })}
+              </ol>
             ))}
           </div>
         </div>
-        <div className="lg:col-span-3">
+        <div className="lg:col-span-4">
           <h2 className="display text-[1.8rem]">Champions</h2>
-          <Champions L={L} season={st.season} />
+          <Champions L={L} now={now} />
         </div>
+      </section>
+
+      <section className="rule-heavy mt-10 pt-6">
+        <h2 className="display text-[1.8rem]">The record book</h2>
+        <p className="mt-2 text-[0.92rem] text-muted">Single-game bests in every cup of the last two weeks.</p>
+        <CupRecords L={L} now={now} />
       </section>
     </div>
   );
 }
 
-function Champions({ L, season }: { L: LeagueT; season: number }) {
-  const list = useMemo(() => pastChampions(L, season), [L, season]);
-  if (!list.length) return <p className="mt-3 italic text-muted">Season {season} will crown the first champion.</p>;
+const CUP_RECORDS = [
+  ["pts", "Points in a game"], ["reb", "Rebounds in a game"], ["ast", "Assists in a game"], ["tpm", "Threes in a game"],
+  ["team", "Team points in a game"], ["margin", "Biggest win"], ["upset", "Biggest upset"],
+] as const;
+
+function CupRecords({ L, now }: { L: LeagueT; now: number }) {
+  const minute = Math.floor(now / 60_000); // a record can only fall on a final whistle
+  const book = useMemo(() => cupRecords(L, minute * 60_000), [L, minute]);
+  const rows = CUP_RECORDS.filter(([k]) => book[k]);
+  if (!rows.length) return <p className="mt-3 italic text-muted">The book opens with the first finished game.</p>;
   return (
-    <ol className="mt-3 space-y-1.5">
+    <table className="mt-3 w-full max-w-4xl text-[0.95rem]">
+      <tbody>
+        {rows.map(([k, label]) => {
+          const m = book[k]!;
+          const who = m.who ? L.U.stintById.get(m.who) : null;
+          return (
+            <tr key={k} className="border-b border-rule align-baseline">
+              <td className="label w-44 py-2 text-[0.68rem] text-muted">{label}</td>
+              <td className="num w-32 whitespace-nowrap py-2 text-[1.25rem] leading-none">{k === "margin" ? `+${m.v}` : k === "upset" ? `${m.v} seeds` : m.v}</td>
+              <td className="py-2">
+                {who && <span className="font-semibold">{who.player.name} <span className="num text-[0.7rem] font-normal text-muted">{seasonLabel(who.season)}</span>, </span>}
+                the {nickname(L, m.team)} <span className="text-muted">v the {nickname(L, m.opp)}</span>
+              </td>
+              <td className="py-2 text-right">
+                <Link href={`/league?g=${m.gameId}`} className="label text-[0.68rem] text-muted hover:text-accent">No. {cupNumber(m.day)} · game →</Link>
+              </td>
+            </tr>
+          );
+        })}
+      </tbody>
+    </table>
+  );
+}
+
+function Champions({ L, now }: { L: LeagueT; now: number }) {
+  const minute = Math.floor(now / 60_000); // a champion is only ever crowned on a game's final whistle
+  const list = useMemo(() => champions(L, minute * 60_000), [L, minute]);
+  if (!list.length) return <p className="mt-3 italic text-muted">The first cup will crown the first champion.</p>;
+  return (
+    <ol className="mt-3 space-y-2">
       {[...list].reverse().map((c) => (
-        <li key={c.season} className="flex items-baseline justify-between gap-2 border-b border-rule pb-1">
-          <span className="label text-[0.65rem] text-muted">S{c.season}</span>
-          <TeamTag L={L} id={c.champion} size="sm" />
-          <span className="num text-xs text-muted">{Math.max(...c.finals)}–{Math.min(...c.finals)} {nickname(L, c.runnerUp)}</span>
+        <li key={c.day} className="border-b border-rule pb-1.5">
+          <div className="flex items-baseline justify-between gap-2">
+            <Link href={`/league?d=${c.day}`} className="label text-[0.68rem] text-muted hover:text-accent">No. {cupNumber(c.day)} · {c.theme.title}</Link>
+            <Link href={`/league?g=${c.gameId}`} className="num text-xs text-muted hover:text-accent">{c.score[0]}–{c.score[1]}</Link>
+          </div>
+          <div className="mt-0.5 flex items-baseline justify-between gap-2">
+            <TeamTag L={L} id={c.champion} size="sm" />
+            <span className="truncate text-[0.8rem] text-muted">beat the {nickname(L, c.runnerUp)}</span>
+          </div>
         </li>
       ))}
     </ol>
   );
 }
 
-function Bracket({ L, st }: { L: LeagueT; st: SeasonState }) {
-  const rounds = Array.from({ length: PLAYOFF_ROUNDS }, (_, r) => st.series.filter((s) => s.round === r));
-  const card = (s: Series) => (
-    <div key={s.id} className="border border-ink bg-sheet text-[0.92rem]">
-      {[[s.high, s.highSeed, s.wins[0]], [s.low, s.lowSeed, s.wins[1]]].map(([id, seed, w]) => (
-        <div key={id as string} className={`flex items-center justify-between gap-2 border-b border-rule px-2 py-1 last:border-b-0 ${s.winner && s.winner !== id ? "text-muted" : ""}`}>
-          <span className="flex items-center gap-1.5"><span className="num text-[0.65rem] opacity-60">{seed}</span><TeamTag L={L} id={id as string} size="sm" /></span>
-          <span className="num">{w}</span>
-        </div>
-      ))}
-    </div>
-  );
-  return (
-    <section className="rule-heavy mt-10 pt-6">
-      <h2 className="display text-[1.8rem]">Playoffs</h2>
-      <div className="mt-4 overflow-x-auto">
-        <div className="grid min-w-[48rem] grid-cols-4 gap-6">
-          {rounds.map((ss, r) => (
-            <div key={r} className="flex flex-col justify-around gap-3">
-              <div className="label text-muted">{ROUND_NAMES[r]}</div>
-              {ss.length ? ss.map(card) : <div className="italic text-muted">To be decided</div>}
-            </div>
-          ))}
-        </div>
-      </div>
-      {st.champion && (
-        <p className="display mt-6 text-[1.6rem]">
-          Champions: <TeamTag L={L} id={st.champion} size="lg" />
-        </p>
-      )}
-    </section>
-  );
-}
-
-function TeamView({ L, id, st }: { L: LeagueT; id: string; st: SeasonState }) {
+function TeamView({ L, base, id, T, now }: { L: LeagueT; base: LeagueT; id: string; T: Tournament; now: number }) {
   const t = L.teamById.get(id)!;
   const roster = L.rosters.get(id)!;
-  const rec = st.records.get(id)!;
-  const row = rankConference(L, st.records, t.conf).find((r) => r.id === id)!;
-  const games = st.days.flat().filter((x) => x.home === id || x.away === id);
-  const future = st.daysPlayed < REG_DAYS
-    ? regularSchedule(L, st.season).slice(st.daysPlayed, st.daysPlayed + 6).map((d) => d.find((x) => x.home === id || x.away === id)!)
-    : [];
+  const inField = T.seedOf.has(id);
+  const [mine] = useLadderState();
+  const rung = useMemo(() => ladderOrder(base).findIndex((x) => x.id === id), [base, id]);
+  const games = inField ? teamGames(T, id, now) : [];
+  const s = inField ? standing(T, id, now) : null;
+  const final = games.filter((g) => g.end <= now).length;
+  const box = useMemo(() => (inField ? teamBox(T, id, now) : new Map()), [T, id, final, inField]); // eslint-disable-line react-hooks/exhaustive-deps
+  // where it finished in the cups of the last two weeks
+  const past = useMemo(
+    () => Array.from({ length: Math.min(T.day, HISTORY_DAYS) }, (_, i) => cup(base, T.day - 1 - i)).filter((P) => P.seedOf.has(id)),
+    [base, T.day, id],
+  );
   const share = encodeRoster({
-    v: 1, c: null, o: "greatness", n: roster.length, ids: roster.map((s) => s.id), name: `All-Time ${nickname(L, id)}`,
-    r: { candidate: [{ kind: "franchise", ids: [id] }], roster: [{ kind: "uniquePlayer" }], prefer: [] },
+    v: 1, c: null, o: "greatness", n: Math.min(15, Math.max(5, roster.length)), ids: roster.map((x) => x.id), name: t.name,
+    r: { candidate: [], roster: [{ kind: "uniquePlayer" }], prefer: [] },
   });
-  const series = st.series.filter((s) => s.high === id || s.low === id);
+  const where = !s ? "Not in today's field"
+    : s.state === "champion" ? "Champions" : s.state === "alive" ? `Alive in the ${ROUND_NAMES[s.round].toLowerCase()}` : `Out in the ${ROUND_NAMES[s.round].toLowerCase()}, beaten by the ${nickname(L, s.by!)}`;
   return (
     <div className="pt-10">
-      <Link href="/league" className="label text-[0.7rem] text-muted hover:text-ink">← The All-Time League</Link>
+      <Link href="/league" className="label text-[0.7rem] text-muted hover:text-ink">← The bracket</Link>
       <div className="mt-3 flex flex-wrap items-end justify-between gap-4">
         <div>
-          <div className="kicker">{t.conf}ern Conference · {t.div}</div>
+          <div className="kicker">{KIND_LABEL[t.kind]}</div>
           <h1 className="display mt-2 text-[2.6rem] md:text-[3.8rem]" style={{ textDecoration: `underline ${t.c1}`, textUnderlineOffset: 10, textDecorationThickness: 4 }}>
-            All-Time {t.name}
+            {t.name}
           </h1>
           <div className="label mt-3 text-muted">
-            {phaseText(st)} · {rec.w}–{rec.l} · {row.seed}{row.seed === 1 ? "st" : row.seed === 2 ? "nd" : row.seed === 3 ? "rd" : "th"} in the {t.conf} · streak {row.streak} · home court: {eraName(t.homeEra).toLowerCase()} rules
+            {inField ? `${T.theme.title} · seed ${T.seedOf.get(id)} · ` : ""}{where} · {rung >= 0 ? `ladder No. ${rankOfIndex(rung, mine ? mine.pos : Infinity)} · ` : ""}rating {t.rating.toFixed(1)} · home court: {eraName(t.homeEra).toLowerCase()} rules
           </div>
         </div>
-        <div className="flex flex-wrap gap-2">
-          <Link href={`/lab?s=${share}`} className="label bg-ink px-3 py-2 text-[0.72rem] text-paper hover:bg-accent">Open roster in the Lab</Link>
-          <Link href={`/arena?as=${share}`} className="label border border-ink px-3 py-2 text-[0.72rem] hover:bg-wood">Compare in the Arena</Link>
-        </div>
+        {!t.guest && (
+          <div className="flex flex-wrap gap-2">
+            <Link href={`/lab?s=${share}`} className="label bg-ink px-3 py-2 text-[0.72rem] text-paper hover:bg-accent">Open roster in the Lab</Link>
+          </div>
+        )}
       </div>
 
       <section className="rule-heavy mt-8 grid grid-cols-1 gap-10 pt-6 lg:grid-cols-12">
@@ -195,7 +310,7 @@ function TeamView({ L, id, st }: { L: LeagueT; id: string; st: SeasonState }) {
           <div className="overflow-x-auto">
             <table className="mt-3 w-full min-w-[32rem] text-[0.92rem]">
               <thead>
-                <tr className="label border-b border-ink text-left text-[0.58rem] text-muted">
+                <tr className="label border-b border-ink text-left text-[0.68rem] text-muted">
                   <th className="py-1 font-normal">Player</th>
                   <th className="py-1 font-normal">Season</th>
                   <th className="py-1 text-right font-normal">GRT</th>
@@ -207,14 +322,14 @@ function TeamView({ L, id, st }: { L: LeagueT; id: string; st: SeasonState }) {
                 </tr>
               </thead>
               <tbody>
-                {roster.map((s, i) => {
-                  const b = st.box.get(s.id);
+                {roster.map((p, i) => {
+                  const b = box.get(p.id);
                   const pg = (v: number) => (b && b.gp ? fmt.one(v / b.gp) : "—");
                   return (
-                    <tr key={s.id} className={`border-b border-rule ${i === 4 ? "border-b-ink" : ""}`}>
-                      <td className="py-1.5"><Link href={`/time-machine?p=${s.pid}`} className="hover:underline">{s.player.name}</Link> <span className="label text-[0.58rem] text-muted">{s.pos ?? ""}</span></td>
-                      <td className="num py-1.5 text-muted">{seasonLabel(s.season)}</td>
-                      <td className="num py-1.5 text-right">{s.A.grt ?? "—"}</td>
+                    <tr key={p.id} className={`border-b border-rule ${i === 4 ? "border-b-ink" : ""}`}>
+                      <td className="py-1.5">{p.player.name} <span className="label text-[0.68rem] text-muted">{p.pos ?? ""}</span></td>
+                      <td className="num py-1.5 text-muted">{seasonLabel(p.season)}</td>
+                      <td className="num py-1.5 text-right">{p.A.grt ?? "—"}</td>
                       <td className="num py-1.5 text-right text-muted">{b?.gp ?? 0}</td>
                       <td className="num py-1.5 text-right text-muted">{pg(b?.min ?? 0)}</td>
                       <td className="num py-1.5 text-right">{pg(b?.pts ?? 0)}</td>
@@ -226,72 +341,53 @@ function TeamView({ L, id, st }: { L: LeagueT; id: string; st: SeasonState }) {
               </tbody>
             </table>
           </div>
-          <div className="mt-2 text-[0.82rem] italic text-muted">Regular-season simulated averages. Starters above the line; the last two reserves only play when the rotation needs them.</div>
+          <div className="mt-2 text-[0.82rem] italic text-muted">Simulated averages in today&apos;s cup. Starters above the line; the last two reserves only play when the rotation needs them.</div>
         </div>
         <div className="lg:col-span-5">
-          <h2 className="display text-[1.7rem]">Record by era</h2>
-          <table className="mt-3 w-full text-[0.95rem]">
-            <tbody>
-              {Object.entries(rec.byEra).map(([era, [w, l]]) => (
-                <tr key={era} className="border-b border-rule">
-                  <td className="py-1.5">{eraName(era)}{era === t.homeEra && <span className="label ml-2 text-[0.58rem] text-muted">home</span>}</td>
-                  <td className="num py-1.5 text-right">{w}–{l}</td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
-          {series.length > 0 && (
-            <>
-              <h3 className="label mt-6 text-muted">Playoffs</h3>
-              <ul className="mt-1 space-y-1">
-                {series.map((s) => <li key={s.id} className="text-[0.95rem]">{ROUND_NAMES[s.round]} vs {nickname(L, s.high === id ? s.low : s.high)}: {seriesLine(L, s)}</li>)}
-              </ul>
-            </>
+          <h2 className="display text-[1.7rem]">Recent cups</h2>
+          {past.length === 0 ? <p className="mt-3 italic text-muted">Not in any cup of the last two weeks.</p> : (
+            <table className="mt-3 w-full text-[0.95rem]">
+              <tbody>
+                {past.map((P) => (
+                  <tr key={P.day} className="border-b border-rule">
+                    <td className="py-1.5"><Link href={`/league?d=${P.day}`} className="label text-[0.68rem] text-muted hover:text-accent">No. {cupNumber(P.day)} · {P.theme.title}</Link></td>
+                    <td className="num py-1.5 text-xs text-muted">seed {P.seedOf.get(id)}</td>
+                    <td className={`py-1.5 text-right ${P.champion === id ? "font-semibold text-accent" : ""}`}>{finish(P, id)}</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
           )}
         </div>
       </section>
 
-      <section className="rule-heavy mt-10 pt-6">
-        <h2 className="display text-[1.7rem]">Results</h2>
-        <div className="mt-4 grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-4">
-          {games.slice(-8).reverse().map((x) => <FinalCard key={x.id} L={L} g={x} />)}
-          {!games.length && <p className="italic text-muted">No games played yet this season.</p>}
-        </div>
-        {future.length > 0 && (
-          <>
-            <h3 className="label mt-6 text-muted">Coming up</h3>
-            <div className="mt-2 grid grid-cols-2 gap-3 md:grid-cols-3 lg:grid-cols-6">
-              {future.map((x) => <UpcomingCard key={x.id} L={L} home={x.home} away={x.away} era={x.era} label={`Day ${x.day + 1}`} />)}
-            </div>
-          </>
-        )}
-      </section>
+      {inField && (
+        <section className="rule-heavy mt-10 pt-6">
+          <h2 className="display text-[1.7rem]">Today&apos;s games</h2>
+          <div className="mt-4 grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-4">
+            {[...games].reverse().map((g) => <GameCard key={g.id} L={L} g={g} now={now} />)}
+            {!games.length && <p className="italic text-muted">A bye in the first round: its opponent is not decided yet.</p>}
+          </div>
+        </section>
+      )}
     </div>
   );
 }
 
-function GameView({ L, id, current }: { L: LeagueT; id: string; current: SeasonState }) {
-  const [season, day] = id.split("-").map(Number);
-  // only games that are already final may be shown: never compute the future
-  const final = season < current.season || (season === current.season && day < current.daysPlayed);
-  const st = final ? (season === current.season ? current : seasonState(L, season, SEASON_DAYS)) : null;
-  const game = st ? findGame(st, id) : null;
+function GameView({ L, id, now, today }: { L: LeagueT; id: string; now: number; today: Tournament }) {
+  const found = useMemo(() => findGame(L, id, today.day, today), [L, id, today]);
+  // only games whose matchup the clock has revealed may be shown: never the future
+  const ok = found && matchupKnown(found.T, found.g, now);
   return (
     <div className="pt-10">
-      <Link href="/league" className="label text-[0.7rem] text-muted hover:text-ink">← The All-Time League</Link>
-      {!game ? (
-        <p className="mt-10 text-[1.2rem] italic text-muted">That game hasn&apos;t been played yet, or doesn&apos;t exist.</p>
+      <Link href={found && found.T.day !== today.day ? `/league?d=${found.T.day}` : "/league"} className="label text-[0.7rem] text-muted hover:text-ink">← The bracket</Link>
+      {!found || !ok ? (
+        <p className="mt-10 text-[1.2rem] italic text-muted">That game isn&apos;t set yet, or doesn&apos;t exist.</p>
       ) : (
         <>
-          <div className="kicker mt-3">
-            Season {season} · {game.playoff ? `${ROUND_NAMES[game.playoff.round]}, Game ${game.playoff.game}` : `Day ${day + 1}`}
-          </div>
-          <h1 className="display mt-2 flex flex-wrap items-baseline gap-x-4 text-[2.4rem] md:text-[3.4rem]">
-            <span>{nickname(L, game.away)} {game.awayScore}</span>
-            <span className="text-muted">at</span>
-            <span>{nickname(L, game.home)} {game.homeScore}</span>
-          </h1>
-          <div className="mt-6"><BoxScore L={L} g={game} /></div>
+          <div className="kicker mt-3">{found.T.theme.title} · No. {cupNumber(found.T.day)} · {ROUND_GAME[found.g.round]}{statusOf(found.g, now) === "live" ? " · Live" : ""}</div>
+          <h1 className="display mt-2 text-[2.2rem] md:text-[3.2rem]">{nickname(L, found.g.away)} at {nickname(L, found.g.home)}</h1>
+          <div className="mt-6"><GameStage key={found.g.id} L={L} T={found.T} g={found.g} now={now} full /></div>
         </>
       )}
     </div>
