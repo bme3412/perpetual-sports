@@ -1,5 +1,5 @@
 // Player portraits (pipeline/faces.py): which players have one, and who to credit for it.
-// The portraits themselves are grayscale files at /faces/<player id>.webp, tinted where they are drawn.
+// The portraits themselves are grayscale files at /faces/<player id>.webp (or /faces-x/ when not free), tinted where drawn.
 import { useSyncExternalStore } from "react";
 
 /** a: author · l: licence · u: the photo's page on Wikimedia Commons · s: 1 when the portrait is the abstract
@@ -14,13 +14,17 @@ const subs = new Set<() => void>();
 function start() {
   if (started) return;
   started = true;
-  fetch("/data/faces.json")
-    .then((r) => (r.ok ? r.json() : { faces: {} }))
-    .catch(() => ({ faces: {} })) // no portraits is a fine state: every player falls back to a monogram
-    .then((raw: { faces: Record<string, FaceCredit> }) => {
-      faces = new Map(Object.entries(raw.faces ?? {}));
-      subs.forEach((f) => f());
-    });
+  // The free portraits ship with the app. Portraits cut from photos that are not free (faces-x) exist only where
+  // the pipeline was run with --headshots: missing is the normal state, and those players keep their initials.
+  const load = (url: string) =>
+    fetch(url)
+      .then((r) => (r.ok ? r.json() : { faces: {} }))
+      .catch(() => ({ faces: {} }))
+      .then((raw: { faces?: Record<string, FaceCredit> }) => Object.entries(raw.faces ?? {}));
+  Promise.all([load("/data/faces.json"), load("/data/faces-x.json")]).then(([free, unfree]) => {
+    faces = new Map([...unfree.map(([pid, c]) => [pid, { ...c, x: 1 as const }] as const), ...free]);
+    subs.forEach((f) => f());
+  });
 }
 
 function subscribe(cb: () => void) {
@@ -32,7 +36,7 @@ function subscribe(cb: () => void) {
 /** The portrait index, or null until it has loaded. */
 export const useFaces = (): Faces | null => useSyncExternalStore(subscribe, () => faces, () => null);
 
-export const faceSrc = (pid: string) => `/faces/${pid}.webp`;
+export const faceSrc = (pid: string, c?: FaceCredit) => `/${c?.x ? "faces-x" : "faces"}/${pid}.webp`;
 
 /** Two letters for a player with no portrait: first name and surname, ignoring a suffix such as Jr. or III. */
 export function initials(name: string) {

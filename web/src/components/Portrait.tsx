@@ -22,7 +22,7 @@ export function Portrait({ pid, name, color, size, label, className = "" }: {
       {has ? (
         // eslint-disable-next-line @next/next/no-img-element -- small pre-sized static files; nothing for the optimizer to do
         <img
-          src={faceSrc(pid)} alt={label ?? ""} width={size} height={size} loading="lazy" decoding="async" draggable={false}
+          src={faceSrc(pid, faces?.get(pid))} alt={label ?? ""} width={size} height={size} loading="lazy" decoding="async" draggable={false}
           className="h-full w-full object-cover mix-blend-screen"
         />
       ) : faces ? (
