@@ -345,6 +345,9 @@ console.log(`anchors: BOS starters ${[...starters("franchise-bos")].join(", ")} 
     encodeRoster({ v: 1, c: null, o: "greatness", n: 12, ids, name, r: { candidate: [], roster: [{ kind: "uniquePlayer" }], prefer: [] } });
   const allTime = shareOf(generate({ rules: { candidate: [], roster: [{ kind: "uniquePlayer" }], prefer: [] }, objective: "greatness", size: 12 }, U).roster.map((s) => s.id), "All-Time Twelve");
   const middling = shareOf(order[N >> 1].roster, "Middling");
+  // the strongest twelve the Lab can build is the one picked for overall rating: the engine plays on ratings, not on
+  // greatness, and the greatness twelve is only about level with the tenth rung
+  const strongest = shareOf(generate({ rules: { candidate: [], roster: [{ kind: "uniquePlayer" }], prefer: [] }, objective: "overall", size: 12 }, U).roster.map((s) => s.id), "Strongest Twelve");
 
   // the timetable
   for (let k = 0; k < 40; k++) {
@@ -416,9 +419,9 @@ console.log(`anchors: BOS starters ${[...starters("franchise-bos")].join(", ")} 
   const report = (label: string, r: ReturnType<typeof run>) =>
     console.log(`ladder ${label.padEnd(28)} ${r.s.w}-${r.s.l} · best ${r.s.best} · rank by day: ${r.byDay.filter((_, i) => i % 2 === 0).join(" ")}`);
   console.log(`ladder: ${N + 1} rungs · ${SCHEDULED_PER_DAY} scheduled and ${CALLS_PER_DAY} called games a day`);
-  report("all-time twelve, scheduled", run(allTime, "All-Time Twelve", 20, 3_600_000, false));
-  const best = run(allTime, "All-Time Twelve", 20, 3_600_000, true);
-  report("all-time twelve, + calls", best);
+  report("strongest twelve, scheduled", run(strongest, "Strongest Twelve", 20, 3_600_000, false));
+  const best = run(strongest, "Strongest Twelve", 20, 3_600_000, true);
+  report("strongest twelve, + calls", best);
   if (best.s.best > 10) fail(`ladder: the best possible roster only reached rank ${best.s.best} in 20 days`);
   // on scheduled games alone a pool team's own roster should come to rest near that team's rung
   const mid = run(middling, "Middling", 20, 3_600_000, false);
