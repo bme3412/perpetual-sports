@@ -11,6 +11,7 @@ import { Break, Headline } from "@/components/channel";
 import { GameStage } from "@/components/game";
 import { TeamChip } from "@/components/ladder";
 import { Countdown, SimLabel } from "@/components/league";
+import { FrontPage } from "@/components/front";
 
 export default function Home() {
   const { L, base, now, day, T, leagueError, retryLeague } = useLeague();
@@ -60,7 +61,9 @@ export default function Home() {
         <TeamChip ladder={ladder} now={now} since={since} />
       </nav>
 
-      <p className="mt-3 flex flex-wrap items-baseline gap-x-5 gap-y-1 text-[0.78rem] italic text-muted">
+      <FrontPage L={L} base={base} T={T} now={now} />
+
+      <p className="mt-10 flex flex-wrap items-baseline gap-x-5 gap-y-1 text-[0.78rem] italic text-muted">
         <SimLabel />
         <span>Where players stand and shots are drawn is illustration: the simulation records who shot, from what range, who passed and who rebounded.</span>
       </p>

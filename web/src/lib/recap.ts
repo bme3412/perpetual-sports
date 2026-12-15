@@ -247,6 +247,8 @@ export interface Feature {
   paragraphs: string[];
   stars: Star[];
   callouts: { big: string; small: string }[];
+  /** how big a story it is, for choosing a front page: upsets and comebacks first, routs last */
+  weight: number;
 }
 
 const fcache = new WeakMap<Game, Feature>();
@@ -330,38 +332,46 @@ export function feature(L: League, g: Game, inCup: boolean): Feature {
   const twin = l.lines.map((b) => ({ lb: b, wb: pidW.get(st0(b.id).pid) })).find((x) => x.wb);
 
   // ---- the angle: what this game was
-  let kicker: string, headline: string, dekLead: string;
+  let kicker: string, headline: string, dekLead: string, weight: number;
   const goWho = st.kind === "late" ? st.headline.split("'s ")[0] : null;
   if (upset && down >= 12) {
     kicker = "Upset · comeback";
+    weight = 100 + (wSeed - lSeed) / 4 + down;
     headline = `No. ${wSeed} ${Ws} erase a ${down}-point hole and knock out No. ${lSeed} ${Ls}`;
     dekLead = `${cap(ordinalWord(downWhen))} quarter, down ${down}. Final, ${w.pts}–${l.pts}${ot ? " in overtime" : ""}.`;
   } else if (upset) {
     kicker = "Upset";
+    weight = 60 + (wSeed - lSeed) / 4;
     headline = `No. ${wSeed} ${Ws} send No. ${lSeed} ${Ls} home, ${w.pts}–${l.pts}`;
     dekLead = margin >= 12 ? `It was not close.` : `The ${Ls} never found the lead back.`;
   } else if (down >= 15) {
     kicker = "Comeback";
+    weight = 50 + down;
     headline = `${Ws} come back from ${down} down to beat the ${Ls}${ot ? " in overtime" : ""}`;
     dekLead = `Down ${down} in the ${ordinalWord(downWhen)} quarter; won ${w.pts}–${l.pts}.`;
   } else if (ot) {
     kicker = ot > 1 ? `${cap(word(ot))} overtimes` : "Overtime";
+    weight = 45 + 10 * ot;
     headline = `${Ws} outlast the ${Ls} ${w.pts}–${l.pts} in ${ot > 1 ? `${word(ot)} overtimes` : "overtime"}`;
     dekLead = st.sentences[0].split(". ")[0] + ".";
   } else if (margin <= 3) {
     kicker = "Down to the wire";
+    weight = 40 - margin;
     headline = goWho ? `${goWho}'s ${st.headline.split("'s ")[1]}` : `${Ws} hold off the ${Ls}, ${w.pts}–${l.pts}`;
     dekLead = `Final, ${w.pts}–${l.pts}.`;
   } else if (margin >= 20) {
     kicker = "Rout";
+    weight = 15 + margin / 4;
     headline = `${Ws} run the ${Ls} off the floor, ${w.pts}–${l.pts}`;
     dekLead = `The lead reached ${w.bigLead}.`;
   } else if (odd.length && odd[0].v >= 8) {
     kicker = "Big night";
+    weight = 30 + odd[0].v;
     headline = `${last(odd[0].id)}'s night: ${Ws} beat the ${Ls} ${w.pts}–${l.pts}`;
     dekLead = odd[0].text;
   } else {
     kicker = STORY_KIND[st.kind] ?? "Final";
+    weight = 10;
     headline = `${Ws} beat the ${Ls} ${w.pts}–${l.pts}`;
     dekLead = st.headline + ".";
   }
@@ -433,7 +443,7 @@ export function feature(L: League, g: Game, inCup: boolean): Feature {
   if (w.reb - l.reb >= 5) callouts.push({ big: `${w.reb}–${l.reb}`, small: "Rebounds" });
   if (margin < 20) callouts.push({ big: `+${margin}`, small: "Final margin" });
 
-  const out: Feature = { kicker, headline, dek, paragraphs: paras, stars, callouts: callouts.slice(0, 3) };
+  const out: Feature = { kicker, headline, dek, paragraphs: paras, stars, callouts: callouts.slice(0, 3), weight };
   fcache.set(g, out);
   return out;
 }
