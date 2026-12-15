@@ -5,7 +5,8 @@
 //   4. data integrity: franchise rosters never carry awards earned with another franchise
 //   5. challenge semantics: each challenge's stated criterion holds on its default roster
 //   6. credibility anchors: headline franchise rosters start the players any fan would expect
-//   7. the Daily Cup: pool.json current, valid fields, brackets and timetables, play logs, stories, pacing, determinism
+//   7. the Daily Cup: pool.json current, valid fields, brackets and timetables, play logs, stories, pacing, determinism,
+//      box scores (points and plus-minus add up), recaps and game stories (no broken text), team scouting reports
 //   8. share links
 //   9. the Ladder: settling is deterministic and idempotent, rungs stay in range, the allowance holds, climb report
 import { readFileSync } from "node:fs";
@@ -30,6 +31,9 @@ import { ARC_R, COURT_DEPTH, HOOP, shotSpots } from "../src/lib/shots";
 import { winProb } from "../src/lib/winprob";
 import { bestOfSeven } from "../src/lib/forecast";
 import { story } from "../src/lib/story";
+import { feature, gameStats, recap } from "../src/lib/recap";
+import { scoutTeam } from "../src/lib/scout";
+import { ladderOrder } from "../src/lib/ladder";
 import { decodeRoster, encodeRoster } from "../src/lib/share";
 import { isRuleSet } from "../src/lib/rules";
 
@@ -178,6 +182,9 @@ console.log(`anchors: BOS starters ${[...starters("franchise-bos")].join(", ")} 
     if (!t.short || !t.name || !/^#[0-9a-f]{6}$/i.test(t.c1)) fail(`pool ${t.id}: bad name or colour`);
   }
   const kinds: Record<string, number> = {};
+  const angles: Record<string, number> = {};
+  /** generated prose must never show a missing value */
+  const broken = (text: string) => /undefined|NaN|null|\bInfinity\b|\[object/.test(text);
   const lengths: number[] = [];
   const reels: number[] = [];
   const cards: number[] = [];
@@ -221,6 +228,21 @@ console.log(`anchors: BOS starters ${[...starters("franchise-bos")].join(", ")} 
       });
       const fga = [...g.result.boxA, ...g.result.boxB].reduce((t, x) => t + x.fga, 0);
       if (ph !== g.homeScore || pa !== g.awayScore || shots !== fga) fail(`${g.id}: play log gives ${ph}-${pa} on ${shots} shots, box score ${g.homeScore}-${g.awayScore} on ${fga}`);
+      // the box score page: players' points add up to the score, and in regulation the five on the floor share every
+      // point, so a side's plus-minus sums to five times its margin (overtime is played by the closing five, unscored)
+      const S = gameStats(L, g);
+      for (const [t, own, opp] of [[S.home, g.homeScore, g.awayScore], [S.away, g.awayScore, g.homeScore]] as const) {
+        const pts = t.lines.reduce((a, x) => a + x.pts, 0);
+        if (pts !== own) fail(`${g.id}: box score points ${pts}, score ${own}`);
+        const pm = t.lines.reduce((a, x) => a + (x.pm ?? 0), 0);
+        if (!g.result.overtimes && pm !== 5 * (own - opp)) fail(`${g.id}: plus-minus sums to ${pm}, margin ${own - opp}`);
+        if (t.oreb > t.reb || t.second > own || t.bench > own || t.offTov > own) fail(`${g.id}: impossible team stats`);
+        if (t.lines.length + t.dnp.length !== L.rosters.get(t.id)!.length) fail(`${g.id}: box score does not list the whole roster`);
+      }
+      const f = feature(L, g, true);
+      angles[f.kicker] = (angles[f.kicker] ?? 0) + 1;
+      if (f.stars.length !== 3 || f.callouts.length < 2 || f.paragraphs.length < 2) fail(`${g.id}: thin game story`);
+      if (broken([...recap(L, g), f.headline, f.dek, ...f.paragraphs, ...f.callouts.map((c) => c.big + c.small)].join(" "))) fail(`${g.id}: broken text in the recap or game story`);
       // stories and pacing are checked on a sample: later rounds, and every eighth game of the first round
       if (g.round === 0 && g.match % 8) return;
       const tl = timeline(L, g);
@@ -376,6 +398,21 @@ console.log(`anchors: BOS starters ${[...starters("franchise-bos")].join(", ")} 
   if (Math.abs(winProb(0, 2880, 6, 12) - 0.6915) > 1e-3) fail(`win probability: tip-off does not reproduce the forecast (${winProb(0, 2880, 6, 12)})`);
   if (Math.abs(bestOfSeven(0.5) - 0.5) > 1e-9 || !(bestOfSeven(0.6) > 0.7 && bestOfSeven(0.6) < 0.72)) fail("forecast: best-of-seven arithmetic");
   console.log(`stories: ${Object.entries(kinds).map(([k, v]) => `${k} ${v}`).join(" · ")}`);
+  console.log(`game story angles: ${Object.entries(angles).sort((a, b) => b[1] - a[1]).map(([k, v]) => `${k} ${v}`).join(" · ")}`);
+
+  // team scouting reports: every ladder team, ranks in range, the rotation fills 240 minutes, no broken text
+  const order = ladderOrder(L);
+  for (const t of order) {
+    const sc = scoutTeam(L, order, t.id);
+    if (sc.dims.some((d) => d.rank < 1 || d.rank > order.length)) fail(`scout ${t.id}: a rank out of range`);
+    const mins = sc.rotation.reduce((a, r) => a + r.min, 0);
+    if (mins !== 240) fail(`scout ${t.id}: the rotation plays ${mins} minutes`);
+    const shots = sc.rotation.reduce((a, r) => a + r.shots, 0);
+    if (Math.abs(shots - 1) > 1e-6) fail(`scout ${t.id}: shot shares add to ${shots}`);
+    if (!sc.strengths.length || !sc.beat.length) fail(`scout ${t.id}: no strengths or no way to beat it`);
+    if (broken([sc.verdict, ...sc.strengths, ...sc.weaknesses, ...sc.beat].join(" "))) fail(`scout ${t.id}: broken text`);
+  }
+  console.log(`scouting: ${order.length} teams`);
 }
 
 // 8. share links: every challenge's rules survive the round trip; malformed rules are rejected, not crashed on

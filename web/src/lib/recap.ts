@@ -427,6 +427,11 @@ export function feature(L: League, g: Game, inCup: boolean): Feature {
   if (S.leadChanges >= 4) callouts.push({ big: String(S.leadChanges), small: "Lead changes" });
   if (margin >= 20) callouts.push({ big: `+${margin}`, small: "Final margin" });
   callouts.push({ big: `${pct(w.fgm, w.fga)}%`, small: `${Ws} from the field` });
+  // an ordinary game still gets three numbers: the top scorer, the glass, the margin
+  const scorer = [...w.lines].sort((a, b) => b.pts - a.pts)[0];
+  if (!callouts.some((c) => c.small.endsWith(`, ${last(scorer.id)}`))) callouts.push({ big: String(scorer.pts), small: `Points, ${last(scorer.id)}` });
+  if (w.reb - l.reb >= 5) callouts.push({ big: `${w.reb}–${l.reb}`, small: "Rebounds" });
+  if (margin < 20) callouts.push({ big: `+${margin}`, small: "Final margin" });
 
   const out: Feature = { kicker, headline, dek, paragraphs: paras, stars, callouts: callouts.slice(0, 3) };
   fcache.set(g, out);
