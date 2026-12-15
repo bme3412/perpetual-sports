@@ -1,11 +1,13 @@
 // Matchup analysis: structured comparison of two rosters under a chosen historical rule set.
-// This is deliberately NOT a game simulation and produces no win probability. It reports
-// where each roster holds an edge, how large, and how the rule set changes the weighting.
-// A future simulation engine plugs in behind the SimulationEngine interface below.
+// compareRosters() is NOT a simulation and produces no win probability: it reports where each roster
+// holds an edge, how large, and how the rule set changes the weighting. Simulated games come from the
+// registered SimulationEngine (lib/sim.ts, possession-v0), which declares itself unvalidated; the UI
+// labels every simulated result that way.
 
 import type { AttrKey, Position, Stint } from "./types";
 import { ATTR_LABEL, POSITIONS } from "./types";
 import { assignSlots } from "./optimizer";
+import { SIM_ENGINE_ID, simulateGame } from "./sim";
 
 export interface RuleSetEra {
   id: string;
@@ -63,7 +65,10 @@ export interface MatchupReport {
   ruleSet: RuleSetEra;
   slots: SlotMatchup[];
   profile: { key: AttrKey; a: number; b: number; weight: number }[];
-  bench: { a: number; b: number; depthA: number; depthB: number };
+  /** averages are null when a roster has no reserves (5-man rosters) */
+  bench: { a: number | null; b: number | null; depthA: number; depthB: number; sizeA: number; sizeB: number };
+  /** reserves paired by depth order (6th vs 6th, 7th vs 7th...) */
+  benchPairs: { rank: number; a: Stint | null; b: Stint | null }[];
   notes: { side: "a" | "b" | "both"; text: string }[];
   heightA: number | null;
   heightB: number | null;
@@ -90,6 +95,8 @@ function slotNote(a: Stint | null, b: Stint | null): string {
 }
 
 const avg = (xs: number[]) => (xs.length ? xs.reduce((t, v) => t + v, 0) / xs.length : 0);
+const avgOrNull = (xs: number[]) => (xs.length ? avg(xs) : null);
+const maxOr = (xs: number[], d = 0) => (xs.length ? Math.max(...xs) : d);
 
 export function compareRosters(A: Stint[], B: Stint[], rs: RuleSetEra): MatchupReport {
   const sa = assignSlots(A.slice(0, 5)).slots;
@@ -113,14 +120,19 @@ export function compareRosters(A: Stint[], B: Stint[], rs: RuleSetEra): MatchupR
   const benchA = A.slice(5, 10);
   const benchB = B.slice(5, 10);
   const bench = {
-    a: avg(benchA.map((s) => val(s, "ovr"))),
-    b: avg(benchB.map((s) => val(s, "ovr"))),
+    a: avgOrNull(benchA.map((s) => val(s, "ovr"))),
+    b: avgOrNull(benchB.map((s) => val(s, "ovr"))),
     depthA: A.slice(5).filter((s) => val(s, "ovr") >= 70).length,
     depthB: B.slice(5).filter((s) => val(s, "ovr") >= 70).length,
+    sizeA: Math.max(0, A.length - 5),
+    sizeB: Math.max(0, B.length - 5),
   };
+  const benchPairs = Array.from({ length: Math.max(bench.sizeA, bench.sizeB) }, (_, i) => ({
+    rank: i + 6, a: A[i + 5] ?? null, b: B[i + 5] ?? null,
+  }));
   const notes: MatchupReport["notes"] = [];
   const shooters = (xs: Stint[]) => xs.filter((s) => val(s, "sho") >= 70).length;
-  const anchor = (xs: Stint[]) => Math.max(...xs.map((s) => Math.max(val(s, "rim"), val(s, "reb"))));
+  const anchor = (xs: Stint[]) => maxOr(xs.map((s) => Math.max(val(s, "rim"), val(s, "reb"))));
   const shA = shooters(startersA), shB = shooters(startersB);
   if (Math.abs(shA - shB) >= 2)
     notes.push({
@@ -130,11 +142,13 @@ export function compareRosters(A: Stint[], B: Stint[], rs: RuleSetEra): MatchupR
   const anA = anchor(startersA), anB = anchor(startersB);
   if (Math.abs(anA - anB) >= 6)
     notes.push({ side: anA > anB ? "a" : "b", text: `Interior: the stronger rim/glass anchor (${Math.round(Math.max(anA, anB))} vs ${Math.round(Math.min(anA, anB))}).` });
-  const plA = Math.max(...startersA.map((s) => val(s, "pla"))), plB = Math.max(...startersB.map((s) => val(s, "pla")));
+  const plA = maxOr(startersA.map((s) => val(s, "pla"))), plB = maxOr(startersB.map((s) => val(s, "pla")));
   if (Math.abs(plA - plB) >= 6)
     notes.push({ side: plA > plB ? "a" : "b", text: `Creation: the better primary playmaker (${Math.round(Math.max(plA, plB))} vs ${Math.round(Math.min(plA, plB))}).` });
-  if (Math.abs(bench.a - bench.b) >= 3)
+  if (bench.a != null && bench.b != null && Math.abs(bench.a - bench.b) >= 3)
     notes.push({ side: bench.a > bench.b ? "a" : "b", text: `Depth: stronger second unit (avg overall ${Math.round(Math.max(bench.a, bench.b))} vs ${Math.round(Math.min(bench.a, bench.b))}).` });
+  else if ((bench.a == null) !== (bench.b == null))
+    notes.push({ side: bench.a != null ? "a" : "b", text: "Depth: only one roster has a bench at all." });
   const ht = (xs: Stint[]) => {
     const h = xs.map((s) => s.player.ht).filter((v): v is number => v != null);
     return h.length ? avg(h) : null;
@@ -143,7 +157,7 @@ export function compareRosters(A: Stint[], B: Stint[], rs: RuleSetEra): MatchupR
   if (heightA && heightB && Math.abs(heightA - heightB) >= 1.5)
     notes.push({ side: heightA > heightB ? "a" : "b", text: `Size: starting five is ${Math.abs(heightA - heightB).toFixed(1)}″ taller on average.` });
   if (notes.length === 0) notes.push({ side: "both", text: "No structural mismatch: the rosters are built on similar profiles." });
-  return { ruleSet: rs, slots, profile, bench, notes, heightA, heightB };
+  return { ruleSet: rs, slots, profile, bench, benchPairs, notes, heightA, heightB };
 }
 
 // ---------------------------------------------------------------- future simulation hook
@@ -158,5 +172,5 @@ export interface SimulationEngine {
   id: string;
   simulate(a: Stint[], b: Stint[], rs: RuleSetEra, seed: number): SimulationResult;
 }
-/** No engine is registered yet. The Tournament Room advances teams by user decision only. */
-export const SIMULATION_ENGINES: SimulationEngine[] = [];
+/** possession-v0 (lib/sim.ts): an exhibition model tuned for plausibility, not backtested. `a` is the home side. */
+export const SIMULATION_ENGINES: SimulationEngine[] = [{ id: SIM_ENGINE_ID, simulate: (a, b, rs, seed) => simulateGame(a, b, rs, seed) }];

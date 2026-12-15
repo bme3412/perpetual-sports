@@ -9,7 +9,7 @@ const barlow = Barlow_Condensed({ variable: "--font-barlow", subsets: ["latin", 
 const plex = IBM_Plex_Mono({ variable: "--font-plex-mono", subsets: ["latin", "latin-ext"], weight: ["400", "500", "600"] });
 
 export const metadata: Metadata = {
-  title: "The Roster Almanac — Historical NBA Roster Lab",
+  title: "Perpetual Sports — Historical NBA Roster Lab",
   description: "Build, compare and stress-test fantasy rosters from every season of NBA history.",
 };
 
@@ -19,7 +19,7 @@ export default function RootLayout({ children }: LayoutProps<"/">) {
       <body className="min-h-screen">
         <UniverseProvider>
           <Masthead />
-          <main className="mx-auto max-w-[1440px] px-8 pb-24">{children}</main>
+          <main className="mx-auto max-w-[1440px] px-4 pb-24 md:px-8">{children}</main>
         </UniverseProvider>
       </body>
     </html>

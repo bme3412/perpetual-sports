@@ -1,0 +1,196 @@
+// The team pool the Daily Cup draws from. Five kinds of team, all built at export time by
+// scripts/export-league.ts into public/data/pool.json (building hundreds of rosters in the browser is slow):
+//
+//   season     a real team as it was: the 1995-96 Bulls with that year's players, by minutes played
+//   decade     a franchise's best of one decade: the 1980s Celtics (one season per player)
+//   college    a college's NBA alumni: Duke, UCLA, Kentucky
+//   franchise  a current franchise's all-time roster (the original 30)
+//   themed     the challenge library's rosters: Ringless Legends, The Undrafted, The Snipers
+//
+// A team needs MIN_ROSTER players to enter. Rosters are starters PG..C, then bench in rotation order.
+
+import { CHALLENGES } from "./challenges";
+import { generate } from "./optimizer";
+import { RULE_SETS } from "./matchup";
+import type { RuleSet } from "./rules";
+import { POSITIONS, decadeOf, type Stint, type Universe } from "./types";
+
+export const LEAGUE_VERSION = 3; // 3: the Daily Cup over a pool of teams (2 was a weekly 30-team knockout)
+export const LEAGUE_ROSTER_SIZE = 12;
+export const MIN_ROSTER = 10;
+/** Day 0 starts at this instant: 02:00 UTC is 9 pm Eastern standard time (10 pm in summer). A new cup starts every 24 hours. */
+export const LEAGUE_EPOCH = "2026-12-07T02:00:00Z";
+/** How many real single-season teams are kept (the strongest by roster rating). */
+export const SEASON_TEAMS = 400;
+
+export type TeamKind = "season" | "decade" | "college" | "franchise" | "themed";
+
+export interface LeagueTeam {
+  id: string; // "S:1996:CHI", "D:BOS:1980", "C:Duke", "F:BOS", "T:ringless"
+  kind: TeamKind;
+  name: string; // "1995–96 Chicago Bulls"
+  /** what the team is called in a sentence after "the": "’96 Bulls", "1980s Celtics", "Duke alumni" */
+  short: string;
+  c1: string;
+  c2: string;
+  /** the RULE_SETS era home games are played under: the era of the starters' median season */
+  homeEra: string;
+  /** what a cup is seeded by: starter overall plus bench (see rate()); for a real season team, set from its real net rating (lib/anchor.ts) */
+  rating: number;
+  roster: string[]; // stint ids
+  /** the franchise a season, decade or franchise team belongs to */
+  fr?: string;
+  /**
+   * A real season team's anchor, in FG%: how much better (or worse) the team really was than its players' ratings
+   * add up to in the simulation. Fitted by lib/anchor.ts to the team's real net rating; absent for every other kind.
+   */
+  edge?: number;
+  /** what a real season team really did: its record, its net rating (points per 100 possessions) and whether it made the playoffs. Observed. */
+  real?: { w: number; l: number; net: number; playoffs: boolean };
+  /** a roster built in the Lab: never in pool.json */
+  guest?: boolean;
+}
+
+export interface LeagueDef {
+  version: number;
+  dataVersion: string;
+  epoch: string;
+  teams: LeagueTeam[];
+}
+
+export function eraForSeason(season: number): string {
+  // season = end year (1979-80 -> 1980), matching the rule sets' labelled spans
+  if (season < 1980) return "pre3";
+  if (season < 1995) return "handcheck";
+  if (season < 2005) return "iso";
+  return "freedom";
+}
+
+/** Team strength: average starter overall, plus a quarter weight on the next five. */
+export function rate(roster: Stint[]): number {
+  const v = (s: Stint) => s.A.ovr ?? 60;
+  const st = roster.slice(0, 5).reduce((t, s) => t + v(s), 0) / 5;
+  const bench = roster.slice(5, 10);
+  const bn = bench.reduce((t, s) => t + v(s), 0) / Math.max(1, bench.length);
+  return Math.round((st * 0.75 + bn * 0.25) * 100) / 100;
+}
+
+export const homeEraOf = (roster: Stint[]) => {
+  const seasons = roster.slice(0, 5).map((s) => s.season).sort((a, b) => a - b);
+  const era = eraForSeason(seasons[Math.floor(seasons.length / 2)] ?? 2020);
+  if (!RULE_SETS.some((r) => r.id === era)) throw new Error(`unknown era ${era}`);
+  return era;
+};
+
+/** "Chicago Bulls" -> "Bulls"; "Portland Trail Blazers" -> "Trail Blazers" */
+const nick = (name: string) => (name.endsWith("Trail Blazers") ? "Trail Blazers" : name.split(" ").slice(-1)[0]);
+
+// Colours for teams with no franchise (colleges, themed rosters): fixed pairs that read on the paper background.
+const PALETTE: [string, string][] = [
+  ["#1f4e79", "#c9a227"], ["#7a1f2b", "#d9d2c0"], ["#1e5c3a", "#e0b84c"], ["#3b2a6b", "#c9c2e0"], ["#8a4b12", "#1c1c1c"],
+  ["#0f5a66", "#e6d5a8"], ["#5a1846", "#e3b23c"], ["#2d3a8c", "#e05a2b"], ["#234d20", "#c8d5b9"], ["#6b2d0f", "#f0c987"],
+  ["#14213d", "#fca311"], ["#4a4e69", "#c9ada7"], ["#7b2d26", "#f2e8cf"], ["#005f73", "#ee9b00"], ["#3d405b", "#e07a5f"],
+];
+function hashColor(id: string): [string, string] {
+  let h = 0x811c9dc5;
+  for (const ch of id) {
+    h ^= ch.charCodeAt(0);
+    h = Math.imul(h, 0x01000193);
+  }
+  return PALETTE[(h >>> 0) % PALETTE.length];
+}
+
+/** A real team's rotation: the twelve who played most, the top five placed PG..C by listed position where possible. */
+export function seasonRoster(stints: Stint[]): Stint[] {
+  const minutes = (s: Stint) => (s.mpg ?? 0) * (s.g ?? 0);
+  const twelve = [...stints].sort((a, b) => minutes(b) - minutes(a) || (a.id < b.id ? -1 : 1)).slice(0, LEAGUE_ROSTER_SIZE);
+  if (twelve.length < 5) return twelve;
+  // starters: the top five by minutes, each in his listed position if it is free
+  const slots: (Stint | null)[] = [null, null, null, null, null];
+  const loose: Stint[] = [];
+  for (const s of twelve.slice(0, 5)) {
+    const i = s.pos ? POSITIONS.indexOf(s.pos) : -1;
+    if (i >= 0 && !slots[i]) slots[i] = s;
+    else loose.push(s);
+  }
+  // whoever is left takes the open slot nearest his listed position
+  for (const s of loose) {
+    const want = s.pos ? POSITIONS.indexOf(s.pos) : 2;
+    const open = slots.map((x, i) => (x ? -1 : i)).filter((i) => i >= 0).sort((a, b) => Math.abs(a - want) - Math.abs(b - want) || a - b);
+    slots[open[0]] = s;
+  }
+  return [...(slots as Stint[]), ...twelve.slice(5)];
+}
+
+const OPEN: RuleSet = { candidate: [], roster: [{ kind: "uniquePlayer" }], prefer: [] };
+
+export function buildLeagueDef(U: Universe, dataVersion: string): LeagueDef {
+  const teams: LeagueTeam[] = [];
+  const make = (id: string, kind: TeamKind, name: string, short: string, colors: [string, string], roster: Stint[], fr?: string) => {
+    if (roster.length < MIN_ROSTER) return;
+    teams.push({ id, kind, name, short, c1: colors[0], c2: colors[1], homeEra: homeEraOf(roster), rating: rate(roster), roster: roster.map((s) => s.id), ...(fr ? { fr } : {}) });
+  };
+  const built = (rules: RuleSet) => generate({ rules, objective: "greatness", size: LEAGUE_ROSTER_SIZE }, U).roster;
+  const frColors = (fr: string): [string, string] => {
+    const f = U.franchiseById.get(fr);
+    return f ? [f.c1, f.c2] : hashColor(fr);
+  };
+
+  // franchise: the original 30 all-time rosters
+  const active = [...U.franchises].filter((f) => f.conf === "East" || f.conf === "West").sort((a, b) => (a.id < b.id ? -1 : 1));
+  for (const f of active)
+    make(`F:${f.id}`, "franchise", `All-Time ${f.name}`, `All-Time ${nick(f.name)}`, [f.c1, f.c2], built({ ...OPEN, candidate: [{ kind: "franchise", ids: [f.id] }] }), f.id);
+  if (teams.length !== 30) throw new Error(`expected 30 active franchises, found ${teams.length}`);
+
+  // season: real teams, the strongest SEASON_TEAMS by rating
+  const bySeason = new Map<string, Stint[]>();
+  for (const s of U.stints) (bySeason.get(`${s.season}:${s.fr}`) ?? bySeason.set(`${s.season}:${s.fr}`, []).get(`${s.season}:${s.fr}`)!).push(s);
+  const seasons = [...bySeason.entries()]
+    .map(([key, stints]) => ({ key, roster: seasonRoster(stints) }))
+    .filter((x) => x.roster.length >= MIN_ROSTER)
+    .map((x) => ({ ...x, rating: rate(x.roster) }))
+    .sort((a, b) => b.rating - a.rating || (a.key < b.key ? -1 : 1))
+    .slice(0, SEASON_TEAMS);
+  for (const { key, roster } of seasons) {
+    const [season, fr] = [Number(key.split(":")[0]), key.split(":")[1]];
+    const teamName = roster[0].teamName;
+    make(`S:${season}:${fr}`, "season", `${season - 1}–${String(season).slice(2)} ${teamName}`, `’${String(season).slice(2)} ${nick(teamName)}`, frColors(fr), roster, fr);
+  }
+
+  // decade: each franchise's best of each decade it played in
+  const decades = new Set<string>();
+  for (const s of U.stints) decades.add(`${s.fr}:${decadeOf(s.season)}`);
+  for (const key of [...decades].sort()) {
+    const [fr, dec] = [key.split(":")[0], Number(key.split(":")[1])];
+    const roster = built({ ...OPEN, candidate: [{ kind: "franchise", ids: [fr] }, { kind: "decades", values: [dec] }] });
+    if (roster.length < MIN_ROSTER) continue;
+    // the name the franchise went by for most of that roster
+    const names = new Map<string, number>();
+    for (const s of roster) names.set(s.teamName, (names.get(s.teamName) ?? 0) + 1);
+    const teamName = [...names].sort((a, b) => b[1] - a[1] || (a[0] < b[0] ? -1 : 1))[0][0];
+    make(`D:${fr}:${dec}`, "decade", `${dec}s ${teamName}`, `${dec}s ${nick(teamName)}`, frColors(fr), roster, fr);
+  }
+
+  // college: every college with enough NBA alumni
+  const colleges = new Map<string, number>();
+  for (const p of U.players.values()) for (const c of p.colleges) colleges.set(c, (colleges.get(c) ?? 0) + 1);
+  for (const college of [...colleges].filter(([, n]) => n >= MIN_ROSTER).map(([c]) => c).sort())
+    make(`C:${college}`, "college", `${college} alumni`, `${college} alumni`, hashColor(`C:${college}`), built({ ...OPEN, candidate: [{ kind: "college", any: [college] }] }));
+
+  // themed: the challenge library (its franchise challenges are the franchise teams above)
+  for (const c of CHALLENGES.filter((x) => x.status === "ready" && x.category !== "Franchise history"))
+    make(`T:${c.id}`, "themed", c.title, c.title.replace(/^The /, ""), hashColor(`T:${c.id}`), generate({ rules: c.rules, objective: c.objective, size: LEAGUE_ROSTER_SIZE }, U).roster);
+
+  if (new Set(teams.map((t) => t.id)).size !== teams.length) throw new Error("duplicate team ids in the pool");
+  return { version: LEAGUE_VERSION, dataVersion, epoch: LEAGUE_EPOCH, teams };
+}
+
+/** Short fingerprint of the universe file, so the pool notices when the data underneath it changes. */
+export function fingerprint(text: string): string {
+  let h = 0x811c9dc5;
+  for (let i = 0; i < text.length; i++) {
+    h ^= text.charCodeAt(i);
+    h = Math.imul(h, 0x01000193);
+  }
+  return (h >>> 0).toString(16).padStart(8, "0");
+}

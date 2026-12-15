@@ -29,4 +29,18 @@ SAS,San Antonio Spurs,West,Southwest,#000000,#C4CED4,SAS
 TOR,Toronto Raptors,East,Atlantic,#CE1141,#000000,TOR
 UTA,Utah Jazz,West,Northwest,#002B5C,#00471B,UTA|NOJ
 WAS,Washington Wizards,East,Southeast,#002B5C,#E31837,WAS|WSB|CAP|BAL|CHZ|CHP
-DEFUNCT,Defunct franchises,,,#6B6B6B,#AAAAAA,BLB|AND|CHS|DNN|INO|SHE|STB|WAT|WSC
+X-BLB,Baltimore Bullets (1947-54),,,#6B6B6B,#AAAAAA,BLB
+X-AND,Anderson Packers,,,#6B6B6B,#AAAAAA,AND
+X-CHS,Chicago Stags,,,#6B6B6B,#AAAAAA,CHS
+X-DNN,Denver Nuggets (1949-50),,,#6B6B6B,#AAAAAA,DNN
+X-INO,Indianapolis Olympians,,,#6B6B6B,#AAAAAA,INO
+X-SHE,Sheboygan Red Skins,,,#6B6B6B,#AAAAAA,SHE
+X-STB,St. Louis Bombers,,,#6B6B6B,#AAAAAA,STB
+X-WAT,Waterloo Hawks,,,#6B6B6B,#AAAAAA,WAT
+X-WSC,Washington Capitols,,,#6B6B6B,#AAAAAA,WSC
+X-CLR,Cleveland Rebels,,,#6B6B6B,#AAAAAA,CLR
+X-DTF,Detroit Falcons,,,#6B6B6B,#AAAAAA,DTF
+X-PIT,Pittsburgh Ironmen,,,#6B6B6B,#AAAAAA,PIT
+X-PRO,Providence Steamrollers,,,#6B6B6B,#AAAAAA,PRO
+X-TRH,Toronto Huskies,,,#6B6B6B,#AAAAAA,TRH
+X-INJ,Indianapolis Jets,,,#6B6B6B,#AAAAAA,INJ

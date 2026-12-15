@@ -56,7 +56,27 @@ export function loadUniverse(): Promise<Universe> {
         if (!r.ok) throw new Error(`universe.json ${r.status}`);
         return r.json();
       })
-      .then(hydrate);
+      .then(hydrate)
+      .catch((e) => {
+        cache = null; // let a retry fetch again instead of replaying the failure
+        throw e;
+      });
   }
   return cache;
+}
+
+let leagueCache: Promise<import("./leagueDef").LeagueDef> | null = null;
+export function loadLeagueDef(): Promise<import("./leagueDef").LeagueDef> {
+  if (!leagueCache) {
+    leagueCache = fetch("/data/pool.json")
+      .then((r) => {
+        if (!r.ok) throw new Error(`pool.json ${r.status}`);
+        return r.json();
+      })
+      .catch((e) => {
+        leagueCache = null;
+        throw e;
+      });
+  }
+  return leagueCache;
 }

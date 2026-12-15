@@ -1,26 +1,45 @@
 "use client";
 import Link from "next/link";
-import { usePathname } from "next/navigation";
+import { usePathname, useSearchParams } from "next/navigation";
+import { Suspense, useEffect } from "react";
 import { useUniverse } from "@/lib/store";
+import { touchVisit, useLadderState } from "@/lib/useLadder";
 
 const NAV = [
-  { href: "/", label: "Discover" },
+  { href: "/", label: "Home" },
+  { href: "/ladder", label: "The Ladder" },
+  { href: "/league", label: "The Cup" },
   { href: "/lab", label: "Roster Lab" },
-  { href: "/time-machine", label: "Time Machine" },
-  { href: "/arena", label: "Matchup Arena" },
-  { href: "/tournament", label: "Tournament Room" },
+  { href: "/methodology", label: "Methodology" },
 ];
+
+/** This browser's team on the Ladder, if it has one. Hidden while a game just called is playing, so it does not give the result away. */
+function TeamChip() {
+  const [team] = useLadderState();
+  const fresh = useSearchParams().get("new") === "1";
+  if (!team || fresh) return null;
+  return (
+    <Link href="/ladder" className="mb-0.5 block text-ink hover:text-accent">
+      {team.name} · No. {team.pos + 1} · {team.w}–{team.l}
+    </Link>
+  );
+}
 
 export function Masthead() {
   const path = usePathname();
   const { U } = useUniverse();
+  // every page opened keeps the visit going (lib/useLadder.ts)
+  useEffect(() => {
+    touchVisit();
+  }, [path]);
   return (
-    <header className="mx-auto max-w-[1440px] px-8 pt-6">
-      <div className="flex items-end justify-between gap-6 pb-3">
+    <header className="mx-auto max-w-[1440px] px-4 pt-6 md:px-8">
+      <div className="flex flex-wrap items-end justify-between gap-x-6 gap-y-1 pb-3">
         <Link href="/" className="group">
-          <div className="display text-[2.1rem]">The Roster Almanac</div>
+          <div className="display text-[2.1rem]">Perpetual Sports</div>
         </Link>
         <div className="label text-muted text-right leading-relaxed">
+          <Suspense fallback={null}><TeamChip /></Suspense>
           {U ? (
             <>
               {U.players.size.toLocaleString()} players · {U.stints.length.toLocaleString()} player-seasons ·{" "}
@@ -31,13 +50,14 @@ export function Masthead() {
           )}
         </div>
       </div>
-      <nav className="rule-heavy flex gap-8 border-b border-rule py-2.5" aria-label="Primary">
+      <nav className="rule-heavy flex flex-wrap gap-x-8 gap-y-1.5 border-b border-rule py-2.5" aria-label="Primary">
         {NAV.map((n) => {
           const active = n.href === "/" ? path === "/" : path.startsWith(n.href);
           return (
             <Link
               key={n.href}
               href={n.href}
+              aria-current={active ? "page" : undefined}
               className={`label text-[0.8rem] transition-colors ${active ? "text-ink underline decoration-accent decoration-2 underline-offset-[6px]" : "text-muted hover:text-ink"}`}
             >
               {n.label}

@@ -1,6 +1,6 @@
 -- Historical NBA Roster Lab — normalized PostgreSQL schema (target for phase 2).
--- The vertical slice runs from web/public/data/universe.json; pipeline/build.py also emits
--- data/export/{player,player_season_stint,derived_attribute}.csv matching the tables below.
+-- The vertical slice runs from web/public/data/universe.json; pipeline/build.py also emits one CSV per table
+-- in data/export/ (column names = table columns), and db/load.sh loads them in foreign-key order.
 --
 -- Provenance is explicit: observed tables hold source data verbatim; calculated/estimated
 -- values live in separate tables tagged with a method version. Missing stats stay NULL.
@@ -66,11 +66,21 @@ CREATE TABLE player_college (
   PRIMARY KEY (player_id, ordinal)
 );
 
-CREATE TABLE draft_pick (
+CREATE TABLE draft_pick (                     -- early drafts have picks with no recorded round/number
+  pick_id serial PRIMARY KEY,
   season int NOT NULL, league league NOT NULL, round int, overall_pick int,
-  team_abbr text NOT NULL, player_id text REFERENCES player, college text,
-  PRIMARY KEY (season, league, team_abbr, round, overall_pick)
+  team_abbr text NOT NULL, player_id text REFERENCES player, college text
 );
+CREATE UNIQUE INDEX ON draft_pick (season, league, overall_pick) WHERE overall_pick IS NOT NULL;
+
+CREATE TABLE player_measurement (             -- physical measurements with their source and date
+  measurement_id serial PRIMARY KEY,
+  player_id text NOT NULL REFERENCES player, measured_season int,   -- NULL season = career listing
+  height_in numeric, weight_lb numeric, wingspan_in numeric, standing_reach_in numeric,
+  source text NOT NULL,                        -- 'listed' (Basketball-Reference bio), 'combine', ...
+  provenance provenance NOT NULL DEFAULT 'observed'
+);
+CREATE UNIQUE INDEX ON player_measurement (player_id, source, coalesce(measured_season, 0));
 
 CREATE TABLE transaction (                    -- trades, signings, waivers (phase 3)
   transaction_id serial PRIMARY KEY, player_id text REFERENCES player,
@@ -149,6 +159,17 @@ CREATE TABLE roster_challenge (
   status text NOT NULL DEFAULT 'ready'        -- 'pending' when it needs data not yet ingested
 );
 
+-- the same rules, one row per rule, for querying ("every challenge with a draft-year rule")
+CREATE TABLE roster_constraint (
+  challenge_id text REFERENCES roster_challenge ON DELETE CASCADE,
+  ordinal int NOT NULL,
+  layer text NOT NULL CHECK (layer IN ('candidate', 'roster', 'prefer')),  -- eligibility / hard roster / soft
+  kind text NOT NULL,                         -- CandidateRule.kind or RosterRule.kind
+  params jsonb NOT NULL,                      -- the full rule object
+  is_hard boolean NOT NULL,
+  PRIMARY KEY (challenge_id, layer, ordinal)
+);
+
 CREATE TABLE generated_roster (
   roster_id uuid PRIMARY KEY, challenge_id text REFERENCES roster_challenge,
   rules jsonb NOT NULL, objective text NOT NULL, roster_size int NOT NULL,
@@ -161,13 +182,16 @@ CREATE TABLE roster_slot (
   roster_id uuid REFERENCES generated_roster ON DELETE CASCADE,
   ordinal int NOT NULL,                       -- 0-4 starters (PG..C), 5+ bench
   stint_id text NOT NULL REFERENCES player_season_stint,
+  player_id text NOT NULL REFERENCES player,  -- denormalized so one player cannot fill two slots
   court_position text,
-  PRIMARY KEY (roster_id, ordinal)
+  PRIMARY KEY (roster_id, ordinal),
+  UNIQUE (roster_id, player_id)
 );
 
 CREATE TABLE matchup (
   matchup_id uuid PRIMARY KEY, roster_a uuid REFERENCES generated_roster, roster_b uuid REFERENCES generated_roster,
-  rule_set text NOT NULL, report jsonb, created_at timestamptz DEFAULT now()
+  rule_set text NOT NULL, report jsonb, created_at timestamptz DEFAULT now(),
+  CHECK (roster_a <> roster_b)
 );
 
 CREATE TABLE tournament (

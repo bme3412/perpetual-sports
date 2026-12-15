@@ -66,7 +66,8 @@ export const CHALLENGES: Challenge[] = [
   decadeStars(1980), decadeStars(1990), decadeStars(2000), decadeStars(2010),
   {
     id: "generational-five", title: "Generational Five", category: "Battle of the eras", objective: "overall", size: 5,
-    rules: R({ roster: [{ kind: "onePerDecade", decades: [1960, 1980, 1990, 2000, 2010] }] }), status: "ready",
+    // five different decades; at size 5 that is exactly one player per decade
+    rules: R({ roster: [{ kind: "minDecades", n: 5 }] }), status: "ready",
   },
   {
     id: "old-school", title: "Old School", category: "Battle of the eras", objective: "oldschool", size: 12,
@@ -118,7 +119,7 @@ export const CHALLENGES: Challenge[] = [
   },
   {
     id: "sixth-men", title: "The Sixth Men", category: "Career achievements", objective: "overall", size: 8,
-    rules: R({ candidate: [{ kind: "career", field: "smoys", min: 1 }] }), status: "ready",
+    rules: R({ candidate: [{ kind: "seasonFlag", flag: "smoy" }] }), status: "ready",
   },
   {
     id: "mercenaries", title: "The Mercenaries", category: "Career achievements", objective: "overall", size: 12,
@@ -144,14 +145,14 @@ export const CHALLENGES: Challenge[] = [
   {
     id: "twin-towers", title: "Twin Towers", category: "Playing styles", objective: "overall", size: 12,
     rules: R({
-      roster: [{ kind: "minWith", n: 2, rule: { kind: "position", any: ["C"] }, label: "center" }],
+      roster: [{ kind: "minWith", n: 2, rule: { kind: "position", any: ["C"] }, label: "center", scope: "starters" }],
       prefer: [{ rule: { kind: "height", min: 84 }, weight: 2, label: "7-footers" }],
     }),
     status: "ready",
   },
   {
     id: "specialists", title: "The Specialists", category: "Playing styles", objective: "overall", size: 12,
-    rules: R({ candidate: [{ kind: "eliteSkills", exactly: 1, threshold: 85 }] }), status: "ready",
+    rules: R({ candidate: [{ kind: "eliteSkills", exactly: 1, threshold: 85, othersMax: 70 }] }), status: "ready",
   },
   pending("showtime", "Showtime", "Playing styles", "Needs transition / play-type data (tracked only since 2015)"),
   // ---- geographic
@@ -193,7 +194,10 @@ export const challengeById = (id: string) => CHALLENGES.find((c) => c.id === id)
 
 /** Merge rule sets: candidate rules intersect, roster rules accumulate, preferences add. */
 export function compose(...sets: RuleSet[]): RuleSet {
-  const roster = sets.flatMap((s) => s.roster);
-  const dedup = roster.filter((r, i) => r.kind !== "uniquePlayer" || roster.findIndex((x) => x.kind === "uniquePlayer") === i);
-  return { candidate: sets.flatMap((s) => s.candidate), roster: dedup, prefer: sets.flatMap((s) => s.prefer) };
+  const uniq = <T,>(xs: T[]) => xs.filter((x, i) => xs.findIndex((y) => JSON.stringify(y) === JSON.stringify(x)) === i);
+  return {
+    candidate: uniq(sets.flatMap((s) => s.candidate)),
+    roster: uniq(sets.flatMap((s) => s.roster)),
+    prefer: uniq(sets.flatMap((s) => s.prefer)),
+  };
 }
