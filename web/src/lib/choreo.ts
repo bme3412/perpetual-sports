@@ -10,13 +10,15 @@
 //   transition  everyone runs to the end the offence attacks (skipped after an offensive rebound)
 //   set         the offence stands in its formation, each defender between his man and the rim
 //   action      the pass, the shooter stepping to his spot, the shot; the rebounder closes on the rim
+// A period's first play gets only the stretch from the start of that period: once the last play of a quarter has
+// landed nobody moves until the next quarter begins, so the players stop when the clock does.
 // The action is timed in real milliseconds, so it looks the same whether the game is live, replayed or
 // replayed fast; a play with too little time for that is one glide from where everyone was to where they end.
 
 import type { Game } from "./league";
-import type { Timeline } from "./pace";
+import { msAt, type Timeline } from "./pace";
 import { HOOP, shotSpots } from "./shots";
-import { hashSeed, rng } from "./sim";
+import { OT_SECONDS, REGULATION_SECONDS, hashSeed, rng } from "./sim";
 import type { Stint } from "./types";
 
 /** Court units: 94 ft by 50 ft, ten to the foot. The away team attacks the left basket and the home team the right,
@@ -58,6 +60,8 @@ type Kind = "shot" | "ft" | "tov";
 interface Beat {
   side: 0 | 1;
   seg: number;
+  /** the game second the play lands at */
+  t: number;
   kind: Kind;
   /** markers: who ends the play, who has the ball before it, who rebounds it, who takes it away */
   by: number;
@@ -123,7 +127,7 @@ export function choreo(g: Game, lineups: [Stint[][], Stint[][]]): Choreo {
     }
     const handler = kind === "shot" && p.ast ? marker(off, slotOf(off, p.seg, p.ast, p.slot)) : by;
     const prev = k > 0 ? plays[k - 1] : null;
-    return { side: off, seg: p.seg, kind, by, handler, reb, steal, made: p.pts > 0, sameEnd: !!prev && prev.side === off, set, fin };
+    return { side: off, seg: p.seg, t: p.t, kind, by, handler, reb, steal, made: p.pts > 0, sameEnd: !!prev && prev.side === off, set, fin };
   });
   // the tip: both fives around the centre circle, each on the half it defends
   const tip: Pt[] = new Array(10);
@@ -170,6 +174,10 @@ export function landed(tl: Timeline, ms: number): number {
   return lo;
 }
 
+/** Which period game second `t` is in (a play on the horn belongs to the period it ends), and when that period starts. */
+const periodIndex = (t: number) => (t <= REGULATION_SECONDS ? Math.max(0, Math.ceil(t / 720) - 1) : 4 + Math.max(0, Math.ceil((t - REGULATION_SECONDS) / OT_SECONDS) - 1));
+const periodStart = (t: number) => { const p = periodIndex(t); return p < 4 ? p * 720 : REGULATION_SECONDS + (p - 4) * OT_SECONDS; };
+
 const held = (p: Pt, toward: Pt, u: number) => {
   const d = Math.hypot(toward.x - p.x, toward.y - p.y) || 1;
   return { x: p.x + ((toward.x - p.x) / d) * 11, y: p.y + ((toward.y - p.y) / d) * 11, h: 0.05 + 0.1 * Math.abs(Math.sin(u / 150)), show: true };
@@ -190,7 +198,15 @@ export function sceneAt(ch: Choreo, tl: Timeline, ms: number, scale: number): Sc
     return { pos: last.fin, ball: { x: rim.x, y: rim.y, h: 0, show: false }, seg: last.seg, focus: -1, n };
   }
   const b = beats[n], prev = n > 0 ? beats[n - 1] : null;
-  const from = n > 0 ? tl.playMs[n - 1] : 0;
+  // The first play of a period does not start until the period does. Between the last play of the one before
+  // and the horn, and for as long as the clock then stands at 0:00, nobody moves: the game stops with the clock.
+  const fresh = !!prev && periodIndex(prev.t) < periodIndex(b.t);
+  const landedAt = n > 0 ? tl.playMs[n - 1] : 0;
+  const from = fresh ? Math.min(tl.playMs[n], Math.max(landedAt, msAt(tl, periodStart(b.t) + 0.01))) : landedAt;
+  if (prev && fresh && ms < from) {
+    const rim = rimOf(prev.side);
+    return { pos: prev.fin, ball: { x: rim.x, y: rim.y, h: 0, show: false }, seg: prev.seg, focus: -1, n };
+  }
   const D = Math.max(1, (tl.playMs[n] - from) * scale);
   const u = Math.max(0, Math.min(D, (ms - from) * scale));
   const start = prev ? prev.fin : ch.tip;
@@ -221,6 +237,7 @@ export function sceneAt(ch: Choreo, tl: Timeline, ms: number, scale: number): Sc
     const handler = held(pos[b.handler], rim, u);
     if (u >= reach) ball = handler;
     else if (!prev) ball = flight({ x: COURT_W / 2, y: COURT_H / 2 }, handler, ease(u / reach), 0.5);
+    else if (fresh) ball = flight({ x: COURT_W / 2, y: 6 }, handler, ease(u / reach), 0.14); // a new period: inbounded from the side
     else if (prev.kind === "tov") ball = flight(pos[prev.steal], handler, ease(u / reach), 0.1);
     else {
       const was = rimOf(prev.side);
