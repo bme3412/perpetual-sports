@@ -2,7 +2,7 @@
 import { useMemo } from "react";
 import { Portrait } from "@/components/Portrait";
 import { Loading } from "@/components/ui";
-import { useFaces } from "@/lib/faces";
+import { creditName, useFaces } from "@/lib/faces";
 import { useUniverse } from "@/lib/store";
 
 /** Every portrait in the app, with the author and licence its use depends on. */
@@ -36,7 +36,7 @@ export function Credits() {
             <div className="min-w-0 text-[0.9rem] leading-snug">
               <div className="font-semibold">{name}</div>
               <div className="truncate text-[0.8rem] text-muted">
-                <a href={c.u} target="_blank" rel="noreferrer" className="underline decoration-dotted underline-offset-2 hover:text-accent">{c.a}</a> · {c.l}
+                <a href={c.u} target="_blank" rel="noreferrer" className="underline decoration-dotted underline-offset-2 hover:text-accent">{creditName(c)}</a> · {c.l}
               </div>
             </div>
           </li>

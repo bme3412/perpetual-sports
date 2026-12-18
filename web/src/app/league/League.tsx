@@ -136,8 +136,6 @@ function EnterView({ base, now, share, setEntry }: { base: LeagueT; now: number;
 function CupView({ L, T, now, today }: { L: LeagueT; T: Tournament; now: number; today: number }) {
   const champ = championAt(T, now);
   const played = T.games.filter((g) => g.end <= now).length;
-  const cols = 4;
-  const per = Math.ceil(T.seeds.length / cols);
   return (
     <div className="pt-10">
       <div className="flex flex-wrap items-end justify-between gap-4">
@@ -170,23 +168,20 @@ function CupView({ L, T, now, today }: { L: LeagueT; T: Tournament; now: number;
       <section className="rule-heavy mt-10 grid grid-cols-1 gap-10 pt-6 lg:grid-cols-12">
         <div className="lg:col-span-8">
           <h2 className="display text-[1.8rem]">The field</h2>
-          <div className="mt-3 grid grid-cols-1 gap-x-6 sm:grid-cols-2 xl:grid-cols-4">
-            {Array.from({ length: cols }, (_, c) => (
-              <ol key={c}>
-                {T.seeds.slice(c * per, (c + 1) * per).map((id, i) => {
-                  const s = standing(T, id, now);
-                  return (
-                    <li key={id} className="flex items-center justify-between gap-2 border-b border-rule py-1">
-                      <span className="flex min-w-0 items-center gap-2 overflow-hidden whitespace-nowrap"><span className="num w-6 shrink-0 text-right text-xs text-muted">{c * per + i + 1}</span><TeamTag L={L} id={id} size="sm" /></span>
-                      <span className={`label shrink-0 text-[0.68rem] ${s.state === "out" ? "text-muted" : "text-ink"}`}>
-                        {s.state === "champion" ? "Champion" : s.state === "alive" ? "In" : `Out · ${ROUND_NAMES[s.round].replace("Round of ", "R")}`}
-                      </span>
-                    </li>
-                  );
-                })}
-              </ol>
-            ))}
-          </div>
+          {/* one list flowed into columns: three is as many as fit a name like "1980s Trail Blazers" beside its status */}
+          <ol className="mt-3 columns-1 gap-x-6 sm:columns-2 xl:columns-3">
+            {T.seeds.map((id, i) => {
+              const s = standing(T, id, now);
+              return (
+                <li key={id} className="flex break-inside-avoid items-center justify-between gap-2 border-b border-rule py-1">
+                  <span className="flex min-w-0 items-center gap-2 whitespace-nowrap"><span className="num w-6 shrink-0 text-right text-xs text-muted">{i + 1}</span><TeamTag L={L} id={id} size="sm" /></span>
+                  <span className={`label shrink-0 text-[0.68rem] ${s.state === "out" ? "text-muted" : "text-ink"}`}>
+                    {s.state === "champion" ? "Champion" : s.state === "alive" ? "In" : `Out · ${ROUND_NAMES[s.round].replace("Round of ", "R")}`}
+                  </span>
+                </li>
+              );
+            })}
+          </ol>
         </div>
         <div className="lg:col-span-4">
           <h2 className="display text-[1.8rem]">Champions</h2>

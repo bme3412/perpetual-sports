@@ -4,7 +4,7 @@ import { useLayoutEffect, useRef } from "react";
 import type { AttrKey, Stint, Universe } from "@/lib/types";
 import { ATTR_LABEL, heightLabel, seasonLabel } from "@/lib/types";
 import { useUniverse } from "@/lib/store";
-import { useFaces } from "@/lib/faces";
+import { creditName, useFaces } from "@/lib/faces";
 import { Portrait } from "@/components/Portrait";
 
 export const reducedMotion = () => typeof window !== "undefined" && window.matchMedia("(prefers-reduced-motion: reduce)").matches;
@@ -194,7 +194,7 @@ export function SeasonHead({ s, U, size = "md" }: { s: Stint; U: Universe; size?
         </div>
         {px > 0 && credit && (
           <div className="mt-1.5 text-[0.72rem] text-muted">
-            Photo: <a href={credit.u} target="_blank" rel="noreferrer" className="underline decoration-dotted underline-offset-2 hover:text-accent">{credit.a}</a>
+            Photo: <a href={credit.u} target="_blank" rel="noreferrer" className="underline decoration-dotted underline-offset-2 hover:text-accent">{creditName(credit)}</a>
             {" · "}{credit.l} · {credit.x ? "abstracted" : credit.s ? "cropped and reduced to four tones" : "cropped and toned"} · <Link href="/credits" className="underline decoration-dotted underline-offset-2 hover:text-accent">all credits</Link>
           </div>
         )}

@@ -125,6 +125,7 @@ def lookup() -> dict[str, str]:
 def strip(s: str, cap: int = 90) -> str:
     s = html.unescape(re.sub(r"<[^>]+>", " ", s or ""))
     s = re.sub(r"\s+", " ", s).strip()
+    s = re.sub(r"^(.+?) \1$", r"\1", s)  # Commons sometimes gives the same name twice
     return s if len(s) <= cap else s[: cap - 1].rstrip() + "…"
 
 

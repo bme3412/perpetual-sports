@@ -246,7 +246,7 @@ function Champion({ L, T }: { L: League; T: Tournament }) {
           </p>
         </div>
       </div>
-      <ol className="mt-4 grid grid-cols-5 gap-3">
+      <ol className="mt-4 grid grid-cols-3 gap-3 sm:grid-cols-5">
         {roster.slice(0, 5).map((p) => (
           <li key={p.id} className="min-w-0">
             <Portrait pid={p.pid} name={p.player.name} color={t.c1} size={88} />

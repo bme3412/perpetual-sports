@@ -46,7 +46,7 @@ export function Challenge() {
       <div className="pt-10">
         {back}
         <p className="mt-10 max-w-xl text-[1.2rem] italic text-muted">
-          {shared ? "A game needs five players. Add to this roster in the Lab, then challenge the champion." : "There is no roster here to play. Build one in the Lab, then press “Challenge the champion”."}
+          {shared ? "A game needs five players. Add to this roster in the Lab, then challenge the champion." : "There is no roster here to play. Build one in the Lab, then choose “Play this team”, “The champions”."}
         </p>
       </div>
     );

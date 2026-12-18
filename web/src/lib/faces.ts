@@ -36,6 +36,9 @@ function subscribe(cb: () => void) {
 /** The portrait index, or null until it has loaded. */
 export const useFaces = (): Faces | null => useSyncExternalStore(subscribe, () => faces, () => null);
 
+/** The author as shown: Commons sometimes gives the same name twice ("Unknown author Unknown author"). */
+export const creditName = (c: FaceCredit) => c.a.replace(/^(.+?) \1$/, "$1");
+
 export const faceSrc = (pid: string, c?: FaceCredit) => `/${c?.x ? "faces-x" : "faces"}/${pid}.webp`;
 
 /** Two letters for a player with no portrait: first name and surname, ignoring a suffix such as Jr. or III. */

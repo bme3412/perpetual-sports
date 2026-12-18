@@ -20,13 +20,13 @@ export function TeamTag({ L, id, size = "md", link = true }: { L: League; id: st
   const t = L.teamById.get(id)!;
   const text = size === "lg" ? "text-[1.6rem]" : size === "sm" ? "text-[0.95rem]" : "text-[1.15rem]";
   const body = (
-    <span className="inline-flex items-center gap-2">
+    <span className="inline-flex max-w-full min-w-0 items-center gap-2">
       <span className="inline-block h-3 w-3 shrink-0" style={{ background: t.c1, boxShadow: `inset -4px 0 0 ${t.c2}` }} aria-hidden="true" />
       {/* a tag is a label, not a sentence: "Duke", where prose says "the Duke alumni" */}
-      <span className={`display ${text} leading-none`}>{t.kind === "college" ? nickname(L, id).replace(/ alumni$/, "") : nickname(L, id)}</span>
+      <span className={`display ${text} -mb-[0.14em] truncate pb-[0.14em] leading-none`}>{t.kind === "college" ? nickname(L, id).replace(/ alumni$/, "") : nickname(L, id)}</span>
     </span>
   );
-  return link && !t.guest ? <Link href={`/league?t=${encodeURIComponent(id)}`} className="hover:text-accent">{body}</Link> : body;
+  return link && !t.guest ? <Link href={`/league?t=${encodeURIComponent(id)}`} className="max-w-full min-w-0 hover:text-accent">{body}</Link> : body;
 }
 
 /** "2h 05m" far out, "4m 12s" inside ten minutes. */

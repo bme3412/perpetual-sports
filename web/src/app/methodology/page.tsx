@@ -119,7 +119,7 @@ export default function Methodology() {
         wildcard, the team is kept in this browser only; scheduled games missed for more than a week are not played.
       </p>
       <p className="mt-3">
-        The cup, the Ladder and the Lab&apos;s &ldquo;Challenge the champion&rdquo; exhibitions use one engine,
+        The cup, the Ladder and the Lab&apos;s exhibitions against the champions use one engine,
         <span className="num"> possession-v0</span>. It plays each possession out: a turnover check (playmaking against defense), a shooter
         weighted by usage and scoring, a two- or three-point attempt, a make chance from the shooter&apos;s rating against the on-court
         defense and rim protection, free throws, offensive rebounds and assists. Each era sets the pace, the share of threes and how much each

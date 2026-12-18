@@ -315,18 +315,18 @@ export function ScoreBug({ L, g, home, away, center, picked }: { L: League; g: G
   const side = (id: string, score: number | null, right: boolean) => {
     const t = L.teamById.get(id)!;
     return (
-      <div className={`flex items-center gap-2 px-2.5 py-1.5 ${right ? "flex-row-reverse" : ""}`}>
+      <div className={`flex min-w-0 items-center gap-2 px-2.5 py-1.5 ${right ? "flex-row-reverse" : ""}`}>
         <span className="inline-block h-3.5 w-3.5 shrink-0 rounded-full border-2 border-ink" style={{ background: kit[right ? 0 : 1] }} aria-hidden="true" />
-        <span className="display max-w-[7.5rem] truncate text-[0.95rem] leading-none sm:max-w-[12rem] sm:text-[1.15rem]">{t.kind === "college" ? nickname(L, id).replace(/ alumni$/, "") : nickname(L, id)}</span>
+        <span className="display max-w-[7.5rem] min-w-0 truncate text-[0.95rem] leading-none sm:max-w-[12rem] sm:text-[1.15rem]">{t.kind === "college" ? nickname(L, id).replace(/ alumni$/, "") : nickname(L, id)}</span>
         {picked === id && <span className="h-1.5 w-1.5 shrink-0 rounded-full bg-accent" title="Your pick" aria-label="Your pick" />}
         {score != null && <span className="num text-[1.25rem] font-semibold leading-none sm:text-[1.6rem]">{score}</span>}
       </div>
     );
   };
   return (
-    <div className="-mb-px flex items-stretch whitespace-nowrap border border-ink bg-sheet/95 @3xl:mb-0 @3xl:border-t-0 @3xl:shadow-[0_3px_0_rgba(23,21,15,0.12)]">
+    <div className="-mb-px flex max-w-full items-stretch whitespace-nowrap border border-ink bg-sheet/95 @3xl:mb-0 @3xl:border-t-0 @3xl:shadow-[0_3px_0_rgba(23,21,15,0.12)]">
       {side(g.away, away, false)}
-      <div className="flex min-w-[4.6rem] flex-col items-center justify-center border-x border-ink px-2 text-center">{center}</div>
+      <div className="flex min-w-[4.6rem] shrink-0 flex-col items-center justify-center border-x border-ink px-2 text-center">{center}</div>
       {side(g.home, home, true)}
     </div>
   );

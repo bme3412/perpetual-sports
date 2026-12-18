@@ -189,6 +189,10 @@ export function buildLeagueDef(U: Universe, dataVersion: string): LeagueDef {
   for (const c of CHALLENGES.filter((x) => x.status === "ready" && x.category !== "Franchise history"))
     make(`T:${c.id}`, "themed", c.title, c.title.replace(/^The /, ""), hashColor(`T:${c.id}`), generate({ rules: c.rules, objective: c.objective, size: LEAGUE_ROSTER_SIZE }, U).roster);
 
+  // two teams must not answer to one short name (Charlotte's and New Orleans's 2000s Hornets): both take their full names
+  const shorts = new Map<string, number>();
+  for (const t of teams) shorts.set(t.short, (shorts.get(t.short) ?? 0) + 1);
+  for (const t of teams) if (shorts.get(t.short)! > 1) t.short = t.name;
   if (new Set(teams.map((t) => t.id)).size !== teams.length) throw new Error("duplicate team ids in the pool");
   return { version: LEAGUE_VERSION, dataVersion, epoch: LEAGUE_EPOCH, teams };
 }

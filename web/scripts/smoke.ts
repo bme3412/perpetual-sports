@@ -33,7 +33,6 @@ import { bestOfSeven } from "../src/lib/forecast";
 import { story } from "../src/lib/story";
 import { feature, gameStats, recap } from "../src/lib/recap";
 import { scoutTeam } from "../src/lib/scout";
-import { ladderOrder } from "../src/lib/ladder";
 import { decodeRoster, encodeRoster } from "../src/lib/share";
 import { isRuleSet } from "../src/lib/rules";
 
@@ -176,6 +175,7 @@ console.log(`anchors: BOS starters ${[...starters("franchise-bos")].join(", ")} 
   if (def.dataVersion !== fingerprint(text)) fail("pool.json is stale: run `npx tsx scripts/export-league.ts`");
   const L = makeLeague(def, U);
   if (new Set(def.teams.map((t) => t.id)).size !== def.teams.length) fail("pool: duplicate team ids");
+  if (new Set(def.teams.map((t) => t.short)).size !== def.teams.length) fail("pool: two teams share a short name");
   for (const t of def.teams) {
     if (L.rosters.get(t.id)!.length !== t.roster.length) fail(`pool ${t.id}: roster ids missing from the data`);
     if (t.roster.length < MIN_ROSTER) fail(`pool ${t.id}: only ${t.roster.length} players`);
