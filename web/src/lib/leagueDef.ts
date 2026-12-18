@@ -15,7 +15,7 @@ import { RULE_SETS } from "./matchup";
 import type { RuleSet } from "./rules";
 import { POSITIONS, decadeOf, type Stint, type Universe } from "./types";
 
-export const LEAGUE_VERSION = 3; // 3: the Daily Cup over a pool of teams (2 was a weekly 30-team knockout)
+export const LEAGUE_VERSION = 4; // 4: seeded and ordered by simulated strength (lib/power.ts); 3: the Daily Cup over a pool of teams
 export const LEAGUE_ROSTER_SIZE = 12;
 export const MIN_ROSTER = 10;
 /** Day 0 starts at this instant: 02:00 UTC is 9 pm Eastern standard time (10 pm in summer). A new cup starts every 24 hours. */
@@ -35,8 +35,16 @@ export interface LeagueTeam {
   c2: string;
   /** the RULE_SETS era home games are played under: the era of the starters' median season */
   homeEra: string;
-  /** what a cup is seeded by: starter overall plus bench (see rate()); for a real season team, set from its real net rating (lib/anchor.ts) */
+  /** the roster on paper: starter overall plus bench (see rate()); for a real season team, set from its real net rating (lib/anchor.ts) */
   rating: number;
+  /**
+   * How good the team is by results (lib/power.ts): its average margin against the rest of the pool on neutral
+   * terms, in points over an average real team. What the Ladder is ordered by and a cup is seeded by. Absent on a
+   * Lab roster, which is estimated from its rating.
+   */
+  power?: number;
+  /** the rest of what those games showed */
+  sim?: SimRecord;
   roster: string[]; // stint ids
   /** the franchise a season, decade or franchise team belongs to */
   fr?: string;
@@ -49,6 +57,20 @@ export interface LeagueTeam {
   real?: { w: number; l: number; net: number; playoffs: boolean };
   /** a roster built in the Lab: never in pool.json */
   guest?: boolean;
+}
+
+/** A team's measured games in summary (lib/power.ts). Simulated. */
+export interface SimRecord {
+  /** the share of them it won */
+  win: number;
+  /** points a game, for and against */
+  pf: number;
+  pa: number;
+  /** threes as a share of its field-goal attempts, and assists per made basket */
+  tpr: number;
+  ast: number;
+  /** points its own era's rules are worth to it against teams of other eras; null when it met too few of them */
+  home: number | null;
 }
 
 export interface LeagueDef {

@@ -22,6 +22,7 @@ export function ScoutingReport({ t, sc }: { t: LeagueTeam; sc: Scout }) {
         <span className="label text-[0.68rem] text-muted">Ranked against all {sc.n} teams on the ladder · ratings are estimates</span>
       </div>
       <p className="mt-3 max-w-4xl text-[1.25rem] leading-snug md:text-[1.4rem]">{sc.verdict}</p>
+      <div className="mt-6"><ScoutBrief sc={sc} /></div>
 
       <div className="mt-7 grid grid-cols-1 gap-x-12 gap-y-8 lg:grid-cols-12">
         <div className="space-y-6 lg:col-span-7">
@@ -34,6 +35,22 @@ export function ScoutingReport({ t, sc }: { t: LeagueTeam; sc: Scout }) {
         </div>
       </div>
     </section>
+  );
+}
+
+/** The outlook and the style of play, side by side: the short form of the report, used where a team is opened on the Ladder. */
+export function ScoutBrief({ sc }: { sc: Scout }) {
+  const block = (title: string, lines: string[]) => (
+    <div>
+      <h3 className="label text-[0.72rem] text-muted">{title}</h3>
+      <div className="mt-2 space-y-2 text-[1rem] leading-snug text-ink-2">{lines.map((x) => <p key={x}>{x}</p>)}</div>
+    </div>
+  );
+  return (
+    <div className="grid grid-cols-1 gap-x-12 gap-y-6 lg:grid-cols-2">
+      {block("Outlook", sc.outlook)}
+      {block("How they play", sc.style)}
+    </div>
   );
 }
 

@@ -117,6 +117,26 @@ export const gameSeconds = (g: Game) => REGULATION_SECONDS + g.result.overtimes 
 const edgesOf = (L: League, home: string, away: string): [number, number] => [L.teamById.get(home)?.edge ?? 0, L.teamById.get(away)?.edge ?? 0];
 export const teamRating = (L: League, id: string) => L.teamById.get(id)?.rating ?? 60;
 
+// A team's strength by results (lib/power.ts), in points over an average pool team. A roster built in the Lab was
+// never measured, so it is read off its roster rating along the line the invented pool teams fall on.
+const lines = new WeakMap<LeagueDef, { a: number; b: number }>();
+function lineOf(def: LeagueDef) {
+  let hit = lines.get(def);
+  if (!hit) {
+    const xs = def.teams.filter((t) => t.power != null && t.edge == null);
+    const n = xs.length || 1;
+    const mx = xs.reduce((s, t) => s + t.rating, 0) / n, my = xs.reduce((s, t) => s + t.power!, 0) / n;
+    const den = xs.reduce((s, t) => s + (t.rating - mx) ** 2, 0);
+    const b = den > 0 ? xs.reduce((s, t) => s + (t.rating - mx) * (t.power! - my), 0) / den : 0.83;
+    lines.set(def, (hit = xs.length ? { a: my - b * mx, b } : { a: -0.83 * 68, b: 0.83 }));
+  }
+  return hit;
+}
+export const powerOf = (L: League, t: LeagueTeam): number => { const f = lineOf(L.def); return t.power ?? Math.round((f.a + f.b * t.rating) * 10) / 10; };
+export const teamPower = (L: League, id: string) => { const t = L.teamById.get(id); return t ? powerOf(L, t) : 0; };
+/** "+17.7", "−2.5": strength as it is printed. */
+export const powerText = (v: number) => `${v < 0 ? "−" : "+"}${Math.abs(v).toFixed(1)}`;
+
 function play(L: League, id: string, day: number, round: number, match: number, a: string, b: string, seedOf: Map<string, number>): Omit<Game, "tip" | "end"> {
   const [home, away] = seedOf.get(a)! < seedOf.get(b)! ? [a, b] : [b, a];
   const era = L.teamById.get(home)!.homeEra;
@@ -135,13 +155,13 @@ function fieldFor(L: League, day: number): string[] {
   // the shared cup never contains a guest: `L` may be a league with this browser's own roster added (withGuest)
   const pool = L.teams.filter((t) => !t.guest);
   const r = rng(hashSeed("field", L.def.version, day));
-  // a little noise on the rating, so the same teams do not always land on the same seed lines
+  // seeded by strength (lib/power.ts), with a little noise so the same teams do not always land on the same seed lines
   const order = (ids: string[], noise: number) =>
-    ids.map((id) => ({ id, v: teamRating(L, id) + (r() - 0.5) * noise })).sort((a, b) => b.v - a.v || (a.id < b.id ? -1 : 1)).map((x) => x.id);
+    ids.map((id) => ({ id, v: teamPower(L, id) + (r() - 0.5) * noise })).sort((a, b) => b.v - a.v || (a.id < b.id ? -1 : 1)).map((x) => x.id);
   if (theme.kind) {
     const all = pool.filter((t) => t.kind === theme.kind).map((t) => t.id).sort();
     // heavy noise picks the field (any strong team can miss a day); light noise then seeds it
-    return order(order(all, 8).slice(0, SLOTS), 1.5);
+    return order(order(all, 6.5).slice(0, SLOTS), 1.2);
   }
   const field = new Set<string>();
   const week = Array.from({ length: 6 }, (_, i) => day - 6 + i).filter((d) => d >= 0).map((d) => cup(L, d));
@@ -150,7 +170,7 @@ function fieldFor(L: League, day: number): string[] {
   // then the week's finalists, semifinalists, and so on down, until the bracket is full
   for (let round = ROUNDS - 1; round >= 0 && field.size < SLOTS; round--)
     for (const T of week) for (const g of T.rounds[round]) if (g && field.size < SLOTS) field.add(g.loser);
-  return order([...field].sort(), 1.5);
+  return order([...field].sort(), 1.2);
 }
 
 function build(L: League, day: number, seeds: string[], wildcard?: Tournament["wildcard"]): Tournament {

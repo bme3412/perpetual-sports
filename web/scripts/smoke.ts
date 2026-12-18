@@ -416,6 +416,12 @@ console.log(`anchors: BOS starters ${[...starters("franchise-bos")].join(", ")} 
 
   // team scouting reports: every ladder team, ranks in range, the rotation fills 240 minutes, no broken text
   const order = ladderOrder(L);
+  // every pool team has a measured strength, and the rungs are in that order
+  if (def.teams.some((t) => !Number.isFinite(t.power) || !t.sim || !(t.sim.win >= 0 && t.sim.win <= 1))) fail("pool: a team has no measured strength; rerun scripts/export-league.ts");
+  if (order.some((t, i) => i > 0 && t.power! > order[i - 1].power!)) fail("ladder: the rungs are not in order of strength");
+  // strength reads against an average real team: the real teams' numbers sit level with their real net ratings
+  const realTeams = def.teams.filter((t) => t.kind === "season" && t.real);
+  if (Math.abs(realTeams.reduce((s, t) => s + (t.power! - t.real!.net), 0) / realTeams.length) > 0.15) fail("pool: strength is not set level with the real teams' net ratings");
   for (const t of order) {
     const sc = scoutTeam(L, order, t.id);
     if (sc.dims.some((d) => d.rank < 1 || d.rank > order.length)) fail(`scout ${t.id}: a rank out of range`);
@@ -451,7 +457,10 @@ console.log(`anchors: BOS starters ${[...starters("franchise-bos")].join(", ")} 
   const shareOf = (ids: string[], name: string) =>
     encodeRoster({ v: 1, c: null, o: "greatness", n: 12, ids, name, r: { candidate: [], roster: [{ kind: "uniquePlayer" }], prefer: [] } });
   const allTime = shareOf(generate({ rules: { candidate: [], roster: [{ kind: "uniquePlayer" }], prefer: [] }, objective: "greatness", size: 12 }, U).roster.map((s) => s.id), "All-Time Twelve");
-  const middling = shareOf(order[N >> 1].roster, "Middling");
+  // the middle rung's roster as a Lab team. A Lab roster has no anchor (lib/anchor.ts), so the rung is taken from the
+  // nearest team that has none either: a real team's own players, without its anchor, are not as good as its rung.
+  const midAt = [...order.keys()].filter((i) => order[i].edge == null).sort((a, b) => Math.abs(a - (N >> 1)) - Math.abs(b - (N >> 1)))[0];
+  const middling = shareOf(order[midAt].roster, "Middling");
   // the strongest twelve the Lab can build is the one picked for overall rating: the engine plays on ratings, not on
   // greatness, and the greatness twelve is only about level with the tenth rung
   const strongest = shareOf(generate({ rules: { candidate: [], roster: [{ kind: "uniquePlayer" }], prefer: [] }, objective: "overall", size: 12 }, U).roster.map((s) => s.id), "Strongest Twelve");
@@ -553,10 +562,12 @@ console.log(`anchors: BOS starters ${[...starters("franchise-bos")].join(", ")} 
   report("strongest twelve, + calls", best);
   if (best.s.best > 10) fail(`ladder: the best possible roster only reached rank ${best.s.best} in 20 days`);
   // on scheduled games alone a pool team's own roster should come to rest near that team's rung
-  const mid = run(middling, "Middling", 20, 3_600_000, false);
+  // (the middle of the ladder is crowded: a hundred rungs is under two points, and one result can move a team that
+  // far, so where it rests is read over a long stretch, not a few days)
+  const mid = run(middling, "Middling", 80, 3_600_000, false);
   report("middling, scheduled", mid);
-  const rest = mid.byDay.slice(-10).reduce((t, v) => t + v, 0) / 10;
-  if (Math.abs(rest - (N >> 1)) > N * 0.3) fail(`ladder: a middling roster rests around rank ${Math.round(rest)} of ${N + 1}`);
+  const rest = mid.byDay.slice(-60).reduce((t, v) => t + v, 0) / 60;
+  if (Math.abs(rest - midAt) > N * 0.3) fail(`ladder: a middling roster rests around rank ${Math.round(rest)} of ${N + 1}`);
   // always calling out the furthest team on offer is a gamble, and a middling roster should not profit from it
   const gambler = run(middling, "Middling", 20, 3_600_000, true);
   report("middling, + calls (reach)", gambler);

@@ -102,8 +102,7 @@ export default function Methodology() {
         Every 24 hours is a new single-elimination cup of up to 128 teams, drawn from a pool of about 750: real single-season teams
         (that year&apos;s twelve players by minutes), each franchise&apos;s best of each decade, colleges&apos; NBA alumni, the 30
         all-time franchise rosters and the themed challenge rosters. Each day&apos;s field comes from one kind of team, with an Open Cup
-        every seventh day; a smaller field gives its top seeds byes. Seeds follow a roster rating (starters&apos; overall rating, plus a
-        quarter weight on the bench) with a little seeded noise, so the same teams do not always meet. The higher seed hosts, and games
+        every seventh day; a smaller field gives its top seeds byes. Seeds follow each team&apos;s strength (below), with a little seeded noise, so the same teams do not always meet. The higher seed hosts, and games
         are played under the home team&apos;s era rules. A day starts at 02:00 UTC: 9 pm Eastern in winter, 10 pm in summer.
       </p>
       <p className="mt-3">
@@ -111,8 +110,16 @@ export default function Methodology() {
         only: its games exist for that viewer alone, and everyone else sees the cup without it.
       </p>
       <p className="mt-3">
-        The Ladder is one team of your own among the pool. The pool teams in rating order are the rungs, and a new team starts on the
-        bottom one. It plays three scheduled games a day against teams within 15% of its rank either side: beating a team above takes
+        The Ladder is every team in the pool on one rung each, with a team of your own among them if you make one. The order is by
+        strength, which is measured and not read off the roster. When the pool is built, each team meets 300 others drawn at random,
+        four times each: on both courts and under both teams&apos; era rules, so no team is placed by rules it alone never played under.
+        A game counts for both teams in it, which gives each about 2,400 results. Strength is the average margin, moved so that the
+        real teams&apos; numbers sit level with their real net ratings: it reads as points better than an average real NBA team, for a
+        real team and an invented one alike. A single game strays about 14 points from that average, so strength is good to about
+        ±0.3, which in the crowded middle of the ladder is some fifteen rungs. The same games give what a team&apos;s own rules are
+        worth to it (its margin against other eras&apos; teams under its rules, less its margin against the same teams under theirs). Real teams carry their anchors into these games;
+        between eras there is no record to check the simulation against, so the order across eras is the model&apos;s estimate. A new team of
+        your own starts on the bottom rung. It plays three scheduled games a day against teams within 15% of its rank either side: beating a team above takes
         that team&apos;s rung, and losing to a team below drops it to that team&apos;s rung. The expected results move it one rung: up
         for beating a team below, down for losing to a team above. Twice a day you can also call out a team
         up to a fifth of your rank above you: a win takes its rung, and a loss costs as many rungs as the win would have gained. Like a

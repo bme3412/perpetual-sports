@@ -5,6 +5,7 @@ import { useMemo } from "react";
 import {
   HISTORY_DAYS, ROUND_GAME, ROUND_NAMES, champions, championAt, cup, cupNumber, cupRecords, findGame, finish, matchupKnown, nickname, standing, statusOf,
   teamBox, teamGames, wildcardSlot, type League as LeagueT, type Tournament,
+  powerOf, powerText,
 } from "@/lib/league";
 import { ladderOrder, rankOfIndex } from "@/lib/ladder";
 import { rosterFromShare } from "@/lib/resolveSlots";
@@ -293,7 +294,7 @@ function TeamView({ L, base, id, T, now }: { L: LeagueT; base: LeagueT; id: stri
             {t.name}
           </h1>
           <div className="label mt-3 text-muted">
-            Rating {t.rating.toFixed(1)}
+            Strength {powerText(powerOf(L, t))}
             {rank != null && <> · <Link href="/ladder" className="hover:text-accent">No. {rank} of {total} on the ladder{tier ? `, ${tier.name.toLowerCase()}` : ""}</Link>{own != null && <span className="text-accent"> · your team is No. {own}</span>}</>}
             {" "}· home court: {eraName(t.homeEra).toLowerCase()} rules{where ? ` · ${where}` : ""}
           </div>

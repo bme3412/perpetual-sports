@@ -1,18 +1,20 @@
 "use client";
-// The Ladder: this browser's team, the teams it can call out, the rungs and its games.
+// The Ladder: every team in the pool on its rung, as a table (components/standings.tsx), and this browser's own
+// team among them: the teams it can call out, its record book and its games.
 //   ?team=<share>  confirm making a Lab roster the team      ?g=<id>  one of its games (&new=1: just called)
 import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
 import { useMemo, useState } from "react";
 import { LIVE_MS, SCHEDULED_PER_DAY, ladderLeague, newTeam, rankOfIndex, replayGame, scheduledGame, withRoster } from "@/lib/ladder";
-import { GUEST_ID, nickname, type League } from "@/lib/league";
+import { GUEST_ID, nickname, powerText, teamPower, type League } from "@/lib/league";
 import { rosterFromShare } from "@/lib/resolveSlots";
 import { useLadder, useSince } from "@/lib/useLadder";
 import { useLeague } from "@/lib/useLeague";
 import { Loading } from "@/components/ui";
 import { GameStage } from "@/components/game";
-import { GameLog, LADDER_LABEL, LadderHome, RecordBook, ResultLine } from "@/components/ladder";
+import { GameLog, LADDER_LABEL, LadderHome, RecordBook, ResultLine, StartTeam } from "@/components/ladder";
 import { Climb } from "@/components/climb";
+import { Standings } from "@/components/standings";
 import { TeamScout } from "@/components/team";
 import { Countdown, SimLabel, TeamTag, tipText } from "@/components/league";
 import { LineupCourt } from "@/components/Court";
@@ -34,24 +36,44 @@ export function Ladder() {
   const total = ladder.order.length + (team ? 1 : 0);
   const can = !!team && ladder.callsLeft > 0 && !live;
   const callOut = (idx: number) => { const id = ladder.call(idx); if (id) router.push(`/ladder?g=${id}&new=1`); };
+  const scout = (id: string) => <TeamScout base={base} ladder={ladder} id={id} onCall={callOut} />;
 
   return (
     <div className="pt-8">
-      <LadderHome ladder={ladder} base={base} now={now} since={since} />
+      {/* with a team of your own, it leads and the table follows; without one, the table is the page */}
+      {ladder.hasTeam ? (
+        <>
+          <LadderHome ladder={ladder} base={base} now={now} since={since} />
+          <section id="call" className="rule-heavy mt-12 scroll-mt-6 pt-6">
+            <h2 className="display text-[1.9rem]">The climb</h2>
+            <p className="mt-2 max-w-2xl text-[1rem] text-ink-2">{total} rungs, the strongest team at the top.</p>
+            <div className="mt-5">
+              <Climb base={base} order={ladder.order} team={team && ladder.GL ? team : null} options={ladder.options} callsLeft={ladder.callsLeft} canCall={can}
+                onCall={callOut} scout={scout} />
+            </div>
+            {team && !can && ladder.options.length > 0 && (
+              <p className="mt-3 text-[0.9rem] italic text-muted">{live ? "Your team is on the floor: call a game when this one is over." : "Today's called games are used. The allowance returns with the next cup."}</p>
+            )}
+          </section>
+        </>
+      ) : (
+        <header>
+          <div className="kicker">The Ladder</div>
+          <h1 className="display mt-2 text-[2.4rem] leading-[1.02] md:text-[3.4rem]">Every team, in order.</h1>
+          <p className="mt-3 max-w-2xl text-[1.08rem] leading-snug text-ink-2">
+            {ladder.order.length} teams on one ladder: real seasons, the best of each franchise&apos;s decades, college alumni, all-time rosters and the themed ones.
+            The order is not a rating of the roster on paper. Every team played about 2,400 simulated games against the rest, on neutral terms, and the rung is how it did.
+            Open a team for its scouting report.
+          </p>
+        </header>
+      )}
 
-      <section id="call" className="rule-heavy mt-12 scroll-mt-6 pt-6">
-        <h2 className="display text-[1.9rem]">The climb</h2>
-        <p className="mt-2 max-w-2xl text-[1rem] text-ink-2">
-          {total} rungs, the best team in history at the top.{team ? "" : " Every team in the pool holds one; yours would start at the bottom."}
-        </p>
-        <div className="mt-5">
-          <Climb base={base} order={ladder.order} team={team && ladder.GL ? team : null} options={ladder.options} callsLeft={ladder.callsLeft} canCall={can}
-            onCall={callOut} scout={(id) => <TeamScout base={base} ladder={ladder} id={id} onCall={callOut} />} />
-        </div>
-        {team && !can && ladder.options.length > 0 && (
-          <p className="mt-3 text-[0.9rem] italic text-muted">{live ? "Your team is on the floor: call a game when this one is over." : "Today's called games are used. The allowance returns with the next cup."}</p>
-        )}
+      <section id="table" className={ladder.hasTeam ? "rule-heavy mt-12 scroll-mt-6 pt-6" : "mt-7"}>
+        {ladder.hasTeam && <h2 className="display mb-4 text-[1.9rem]">The whole ladder</h2>}
+        <Standings base={base} order={ladder.order} team={team && ladder.GL ? team : null} scout={scout} />
       </section>
+
+      {!ladder.hasTeam && <div className="mt-12"><StartTeam total={ladder.total} sub /></div>}
 
       {team && (
         <section className="rule-heavy mt-12 pt-6">
@@ -140,7 +162,7 @@ function AdoptView({ base, now, share, ladder }: { base: League; now: number; sh
                 </span>
               </div>
               <p className="mt-2 text-[0.9rem] text-muted">
-                Rating {first.opp.rating.toFixed(1)}. It is played whether or not you are here{team ? "" : "; you can also call out a team above you as soon as the team exists"}.
+                Strength {powerText(teamPower(base, first.opp.id))}. It is played whether or not you are here{team ? "" : "; you can also call out a team above you as soon as the team exists"}.
               </p>
             </div>
           )}

@@ -1,11 +1,13 @@
 // A scouting report on one pool team: how its starting five reads to the simulator next to every other team on the
 // ladder, where it is strong and where it can be got at, and how the simulator actually plays its roster (who is on
 // the floor for how long, and who takes the shots). Everything here is read from the same numbers lib/sim.ts uses:
-// the attribute ratings, the rotation, usage-weighted shot shares and each rule set's emphasis. None of it is a
-// simulation result; the forecast against the viewer's own team (lib/forecast.ts) is the only one on the page.
+// the attribute ratings, the rotation, usage-weighted shot shares and each rule set's emphasis. Two parts of it are
+// simulation results, from the games every team played when the pool was built (lib/power.ts): the outlook (where
+// the team stands and what its own rules are worth to it) and how it plays
+// (its scoring, its threes, its passing).
 
-import type { League } from "./league";
-import type { LeagueTeam } from "./leagueDef";
+import { powerOf, powerText, type League } from "./league";
+import type { LeagueTeam, TeamKind } from "./leagueDef";
 import { COMPARE_KEYS, RULE_SETS, type RuleSetEra } from "./matchup";
 import { rotation, shotShare } from "./sim";
 import { ATTR_LABEL, seasonLabel, type AttrKey, type Stint } from "./types";
@@ -61,6 +63,9 @@ export interface RotationLine {
   covers: Stint[];
 }
 export interface Scout {
+  /** where the team stands and what the simulation makes of it; and how it plays. Sentences, in order. */
+  outlook: string[];
+  style: string[];
   n: number;
   dims: Dim[];
   height: { v: number | null; rank: number | null };
@@ -200,7 +205,71 @@ export function scoutTeam(base: League, order: LeagueTeam[], id: string): Scout 
     : `${andList(strong.map((d) => d.label.toLowerCase()))} ${strong.length > 1 ? "are" : "is"} what it beats teams with; ` +
     `${weakest.label.toLowerCase()} (${ordinal(weakest.rank)} of ${n}) is where it can be got at.`;
 
-  return { n, dims, height, bench, verdict: verdict[0].toUpperCase() + verdict.slice(1), strengths, weaknesses, beat, rotation: rot, usage, courts };
+  return { outlook: outlookOf(base, order, t), style: styleOf(order, t, rot), n, dims, height, bench, verdict: verdict[0].toUpperCase() + verdict.slice(1), strengths, weaknesses, beat, rotation: rot, usage, courts };
+}
+
+const KIND_OF: Record<TeamKind, string> = { season: "real teams", decade: "decade teams", college: "college teams", franchise: "all-time rosters", themed: "themed rosters" };
+const pts = (v: number) => { const a = Math.abs(v); return `${a.toFixed(1)} ${a === 1 ? "point" : "points"}`; };
+
+/** Where the team stands on the ladder and what its measured games say about it (lib/power.ts). */
+function outlookOf(base: League, order: LeagueTeam[], t: LeagueTeam): string[] {
+  const out: string[] = [];
+  const n = order.length;
+  const rung = order.findIndex((x) => x.id === t.id) + 1;
+  const kin = order.filter((x) => x.kind === t.kind);
+  const inKind = kin.findIndex((x) => x.id === t.id) + 1;
+  const p = powerOf(base, t);
+  const sim = t.sim;
+  out.push(
+    `Rung ${rung} of ${n}, and ${ordinal(inKind)} of the ${kin.length} ${KIND_OF[t.kind]}. Its strength is ${powerText(p)}: ` +
+    (Math.abs(p) < 0.5 ? "level with an average real NBA team" : `${pts(p)} ${p > 0 ? "better than" : "short of"} an average real NBA team`) +
+    (sim ? `, and it won ${Math.round(sim.win * 100)}% of its measured games against the whole pool.` : "."),
+  );
+  if (t.real) {
+    out.push(`That season it really went ${t.real.w}–${t.real.l} with a net rating of ${powerText(t.real.net)}${t.real.playoffs ? "" : ", and missed the playoffs"}. The simulation holds real teams to those records, so its place here follows what it did, moved by how its game travels to other eras.`);
+  } else {
+    out.push(`It never played a game together, so there is no record to hold it to: its place is what the simulation makes of these ${t.kind === "college" ? "alumni" : "players"} as a team.`);
+  }
+  if (sim?.home != null) {
+    const own = (RULE_SETS.find((r) => r.id === t.homeEra)?.label ?? "its own").toLowerCase();
+    out.push(
+      Math.abs(sim.home) < 1 ? `It travels. Against teams of other eras it is much the same under their rules as under its own (${own}): the difference is ${pts(sim.home)}.`
+      : sim.home > 0 ? `It is a team of its time. Against teams of other eras it is ${pts(sim.home)} better under its own rules (${own}) than under theirs, so who hosts matters.`
+      : `It is better away from its own rules. Against teams of other eras it is ${pts(sim.home)} better under theirs than under its own (${own}).`,
+    );
+  }
+  return out;
+}
+
+/** How the team plays, from its measured games and from how the simulator shares out its shots. */
+function styleOf(order: LeagueTeam[], t: LeagueTeam, rot: RotationLine[]): string[] {
+  const out: string[] = [];
+  const sim = t.sim;
+  const n = order.length;
+  if (sim) {
+    const sims = order.map((x) => x.sim).filter((x): x is NonNullable<typeof x> => !!x);
+    const hi = (f: (s: NonNullable<LeagueTeam["sim"]>) => number) => 1 + sims.filter((s) => f(s) > f(sim) + 1e-9).length;
+    const lo = (f: (s: NonNullable<LeagueTeam["sim"]>) => number) => 1 + sims.filter((s) => f(s) < f(sim) - 1e-9).length;
+    const offence = hi((s) => s.pf), defence = lo((s) => s.pa);
+    const lean = offence <= defence - n * 0.15 ? "It wins with its offence" : defence <= offence - n * 0.15 ? "It wins with its defence" : offence <= n * 0.25 ? "It is strong at both ends" : "Neither end stands out";
+    out.push(`${lean}: its games average ${sim.pf.toFixed(1)}–${sim.pa.toFixed(1)}. It is the ${ordinal(offence)} highest-scoring team of ${n} and allows the ${ordinal(defence)} fewest.`);
+    const three = Math.round(sim.tpr * 100), threeRank = hi((s) => s.tpr);
+    out.push(
+      (three < 8 ? "It hardly shoots the three" : three >= 32 ? "It lives on the three" : three >= 22 ? "It shoots its share of threes" : "It plays inside the arc more than out") +
+      `: ${three}% of its shots are threes (${ordinal(threeRank)} most), across games under its own rules and other eras'.`,
+    );
+    const assisted = Math.round(sim.ast * 100), astRank = hi((s) => s.ast);
+    out.push(`${astRank <= n * 0.25 ? "It moves the ball" : astRank >= n * 0.75 ? "It scores off the dribble more than the pass" : "It passes about as much as most"}: ${assisted}% of its baskets are assisted (${ordinal(astRank)}).`);
+  }
+  const takers = rot.filter((r) => r.min > 0).sort((a, b) => b.shots - a.shots);
+  if (takers.length >= 2) {
+    const [a, b] = takers;
+    out.push(
+      a.shots >= b.shots * 1.3 ? `It runs through ${surname(a.s)}, who takes ${Math.round(a.shots * 100)}% of its shots; ${surname(b.s)} is next with ${Math.round(b.shots * 100)}%.`
+      : `Its shots are shared: ${surname(a.s)} takes ${Math.round(a.shots * 100)}% and ${surname(b.s)} ${Math.round(b.shots * 100)}%.`,
+    );
+  }
+  return out;
 }
 
 const andList = (xs: string[]) => (xs.length < 2 ? xs.join("") : `${xs.slice(0, -1).join(", ")} and ${xs[xs.length - 1]}`);

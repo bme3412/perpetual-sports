@@ -7,7 +7,7 @@
 // the margin line is its transport (drag it to seek). Win probability is kept to the game's own page.
 import Link from "next/link";
 import { useEffect, useMemo, useRef, useState } from "react";
-import { ROUND_GAME, dayAt, findGame, gameSeconds, nickname, statusOf, type Game, type League, type Tournament } from "@/lib/league";
+import { ROUND_GAME, dayAt, findGame, gameSeconds, nickname, powerOf, powerText, statusOf, type Game, type League, type Tournament } from "@/lib/league";
 import { at, liveMs, momentAt, msAt, timeline, watchScale } from "@/lib/pace";
 import { OT_SECONDS, REGULATION_SECONDS, type GameEvent } from "@/lib/sim";
 import { STORY_LABEL, clockText, periodShort, story } from "@/lib/story";
@@ -189,7 +189,7 @@ function Scoreboard({ L, g, home, away, center, picked, ladder = false }: {
 }) {
   const tag = (id: string, seed: number) => {
     const t = L.teamById.get(id)!;
-    if (ladder) return t.guest ? "Your team" : `Rating ${t.rating.toFixed(1)}`;
+    if (ladder) return t.guest ? "Your team" : `Strength ${powerText(powerOf(L, t))}`;
     return t.guest ? t.name : seed ? `Seed ${seed}` : "Reigning champions";
   };
   const side = (id: string, seed: number, score: number | null, right: boolean) => (

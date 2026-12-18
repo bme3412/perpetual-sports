@@ -31,18 +31,20 @@ export function ResultLine({ base, e }: { base: League; e: LadderEntry }) {
 }
 
 /** First visit: there is no team yet. */
-export function StartTeam({ total }: { total: number | null }) {
+/** `sub`: the invitation sits under the page's own heading (the Ladder's table), so it is not the page's title. */
+export function StartTeam({ total, sub = false }: { total: number | null; sub?: boolean }) {
+  const Title = sub ? "h2" : "h1";
   return (
     <div className="border border-ink bg-sheet p-5 md:p-7">
-      <div className="kicker">The Ladder</div>
-      <h1 className="display mt-2 text-[2.2rem] leading-[1.02] md:text-[3rem]">Build a team. Climb past every team in history.</h1>
+      <div className="kicker">{sub ? "Your own team" : "The Ladder"}</div>
+      <Title className="display mt-2 text-[2.2rem] leading-[1.02] md:text-[3rem]">Build a team. Climb past every team in history.</Title>
       <p className="mt-3 max-w-2xl text-[1.08rem] leading-snug text-ink-2">
         Pick twelve player-seasons and they become your team. It starts on the bottom rung{total ? ` of ${total}` : ""}, plays {SCHEDULED_PER_DAY} scheduled
         games a day whether you are here or not, and you can call out {CALLS_PER_DAY} more teams a day yourself. Beat a team above you and you take its rung.
       </p>
       <div className="mt-5 flex flex-wrap items-center gap-3">
         <Link href="/lab" className="label bg-ink px-4 py-2.5 text-[0.8rem] text-paper hover:bg-accent">Build your team in the Lab →</Link>
-        <Link href="/ladder" className="label border border-ink px-4 py-2.5 text-[0.8rem] hover:bg-wood">See the ladder</Link>
+        {!sub && <Link href="/ladder" className="label border border-ink px-4 py-2.5 text-[0.8rem] hover:bg-wood">See the ladder</Link>}
       </div>
     </div>
   );

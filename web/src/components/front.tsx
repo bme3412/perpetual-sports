@@ -4,7 +4,7 @@
 // nothing here runs the simulator.
 import Link from "next/link";
 import { useMemo } from "react";
-import { ROUND_GAME, ROUND_NAMES, cup, cupNumber, nickname, standing, statusOf, type Game, type League, type Tournament } from "@/lib/league";
+import { ROUND_GAME, ROUND_NAMES, cup, cupNumber, nickname, powerText, standing, statusOf, teamPower, type Game, type League, type Tournament } from "@/lib/league";
 import { feature, gameStats, type Feature, type PlayerLine } from "@/lib/recap";
 import { seasonLabel } from "@/lib/types";
 import { Countdown, TeamTag, tipText } from "./league";
@@ -176,11 +176,11 @@ function ComingUp({ L, games, now }: { L: League; games: Game[]; now: number }) 
                 <span className="min-w-0">
                   <span className="flex items-baseline justify-between gap-2">
                     <span className="truncate text-[1rem]"><span className="num mr-1.5 text-[0.75rem] text-muted">{g.awaySeed}</span>{nickname(L, g.away)}</span>
-                    <span className="num text-[0.8rem] text-muted">{L.teamById.get(g.away)?.rating.toFixed(1)}</span>
+                    <span className="num text-[0.8rem] text-muted">{powerText(teamPower(L, g.away))}</span>
                   </span>
                   <span className="flex items-baseline justify-between gap-2">
                     <span className="truncate text-[1rem]"><span className="num mr-1.5 text-[0.75rem] text-muted">{g.homeSeed}</span>at {nickname(L, g.home)}</span>
-                    <span className="num text-[0.8rem] text-muted">{L.teamById.get(g.home)?.rating.toFixed(1)}</span>
+                    <span className="num text-[0.8rem] text-muted">{powerText(teamPower(L, g.home))}</span>
                   </span>
                 </span>
               </Link>
@@ -188,7 +188,7 @@ function ComingUp({ L, games, now }: { L: League; games: Game[]; now: number }) 
           ))}
         </ol>
       )}
-      <p className="mt-2 text-[0.78rem] italic text-muted">Seeds on the left, team ratings on the right. Open a game to pick a side before it tips off.</p>
+      <p className="mt-2 text-[0.78rem] italic text-muted">Seeds on the left, strength on the right (points over an average team). Open a game to pick a side before it tips off.</p>
     </div>
   );
 }

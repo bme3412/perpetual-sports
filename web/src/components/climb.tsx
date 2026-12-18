@@ -8,7 +8,7 @@
 // and where a climb ends. Each tier is linear within itself.
 import { useMemo, useState } from "react";
 import { CALLS_PER_DAY, rankOfIndex, type CallOption, type LadderState } from "@/lib/ladder";
-import { nickname, type League } from "@/lib/league";
+import { nickname, powerOf, powerText, type League } from "@/lib/league";
 import type { LeagueTeam } from "@/lib/leagueDef";
 import { buildIndex, search } from "@/lib/search";
 import { TeamTag } from "./league";
@@ -17,7 +17,7 @@ const KIND: Record<string, string> = { season: "one season", decade: "a decade",
 /** The tiers, top down: the last rank in each, and the share of the strip's height it is given. */
 export const TIERS = [
   { name: "The summit", to: 25, share: 0.17, what: "Themed super-rosters and the best all-time franchises" },
-  { name: "Contenders", to: 150, share: 0.26, what: "Franchise decades, all-time rosters, the best colleges" },
+  { name: "Contenders", to: 150, share: 0.26, what: "All-time rosters, the best decades and colleges, the very best real teams" },
   { name: "The pack", to: 500, share: 0.34, what: "Real season teams and decades" },
   { name: "The floor", to: Infinity, share: 0.23, what: "Mostly real season teams. Every new team starts at the bottom" },
 ];
@@ -159,7 +159,7 @@ export function Climb({ base, order, team, options, callsLeft, canCall, onCall, 
                   {r.t ? (
                     <button type="button" aria-expanded={open === r.t.id} onClick={() => setOpen(open === r.t!.id ? null : r.t!.id)} className="group min-w-0 text-left">
                       <span className="group-hover:text-accent"><TeamTag L={base} id={r.t.id} size="sm" link={false} /></span>
-                      <span className="label ml-2 text-[0.68rem] text-muted">{KIND[r.t.kind] ?? r.t.kind} · {r.t.rating.toFixed(1)}</span>
+                      <span className="label ml-2 text-[0.68rem] text-muted">{KIND[r.t.kind] ?? r.t.kind} · {powerText(powerOf(base, r.t))}</span>
                       {with_.get(r.t.id) && <span className="ml-2 text-[0.85rem] italic text-ink-2">with {with_.get(r.t.id)}</span>}
                       <span className={`ml-2 inline-block text-muted transition-transform ${open === r.t.id ? "rotate-90" : ""}`} aria-hidden="true">›</span>
                     </button>
