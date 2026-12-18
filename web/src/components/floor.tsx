@@ -1,5 +1,5 @@
 "use client";
-// The floor a game plays on: one court, the ten players on it and the ball. Where anyone stands is
+// The floor a game plays on: one court, the ten players on it as faces, and the ball. Where anyone stands is
 // illustration (lib/choreo.ts): the engine knows who shot, from what range, who passed and who rebounded,
 // not where they were. The players and the ball are moved every animation frame, straight on the DOM, from
 // choreo's pure sceneAt(); React only redraws when a play lands (names, points, the shots on the floor).
@@ -13,6 +13,7 @@ import { rotation } from "@/lib/sim";
 import { lastName } from "@/lib/story";
 import type { Stint } from "@/lib/types";
 import { FullCourtSvg } from "./Court";
+import { Portrait } from "./Portrait";
 
 /** Where playback is: the pacing map, the position in it (ms), real ms per playback ms, and whether it is paused. */
 export interface Clock { tl: Timeline; ms: number; speed: number; paused?: boolean }
@@ -71,9 +72,13 @@ function MomentBanner({ L, g, m }: { L: League; g: Game; m: Placed }) {
  * `compact` is the court as a supporting picture beside the play card (components/stage.tsx): it fills its column,
  * and only the player in the play is named.
  * `bug` is drawn over the top edge of the court (the score); `moment` is the banner across it, if one is up.
+ * `lit`: the lamps over the floor are on (a game is being played), so the boards carry pools of light.
+ * `reveal` (intro only) is how many of the ten have been called onto the floor so far, the away five first;
+ * the rest are not drawn yet.
  */
-export function CourtFloor({ L, g, mode = "play", clock, moment, bug, note = true, compact = false }: {
+export function CourtFloor({ L, g, mode = "play", clock, moment, bug, note = true, compact = false, lit = false, reveal }: {
   L: League; g: Game; mode?: "play" | "final" | "intro"; clock?: Clock; moment?: Placed | null; bug?: React.ReactNode; note?: boolean; compact?: boolean;
+  lit?: boolean; reveal?: number;
 }) {
   const lineups = useMemo<[Stint[][], Stint[][]]>(() => [rotation(L.rosters.get(g.home)!), rotation(L.rosters.get(g.away)!)], [L, g]);
   const ch = useMemo(() => choreo(g, lineups), [g, lineups]);
@@ -171,6 +176,13 @@ export function CourtFloor({ L, g, mode = "play", clock, moment, bug, note = tru
       {bug && <div className="pointer-events-none z-10 flex justify-center @3xl:absolute @3xl:inset-x-0 @3xl:top-0">{bug}</div>}
       <div ref={box} className="relative w-full overflow-hidden border border-[#b49a6a]" style={{ aspectRatio: `${COURT_W} / ${COURT_H}` }} data-mode={mode}>
         <FullCourtSvg />
+        {lit && (
+          <div className="pointer-events-none absolute inset-0" aria-hidden="true" style={{
+            background: [[22, 30, 0.5], [22, 72, 0.42], [50, 50, 0.36], [78, 30, 0.5], [78, 72, 0.42]]
+              .map(([x, y, a]) => `radial-gradient(ellipse 30% 46% at ${x}% ${y}%, rgba(255,255,255,${a}), rgba(255,255,255,0) 100%)`).join(", "),
+            boxShadow: "inset 0 0 60px rgba(60,40,10,0.4)",
+          }} />
+        )}
         <svg viewBox={`0 0 ${COURT_W} ${COURT_H}`} preserveAspectRatio="none" className="absolute inset-0 h-full w-full" aria-hidden="true">
           {shown.map(({ k, s }, i) => {
             const p = toFull(s.side, s.x, s.y);
@@ -183,16 +195,24 @@ export function CourtFloor({ L, g, mode = "play", clock, moment, bug, note = tru
           })}
         </svg>
         {[0, 1].map((side) => {
-          return lineups[side][seg].map((s, slot) => (
-            <div key={marker(side, slot)} ref={(el) => { els.current[marker(side, slot)] = el; }} className="player group pointer-events-none absolute left-0 top-0 z-[5] data-[on]:z-[8]">
-              <div className="absolute h-[14px] w-[14px] -translate-x-1/2 -translate-y-1/2 rounded-full border-2 border-ink transition-transform duration-150 group-data-[on]:scale-[1.35] sm:h-[18px] sm:w-[18px]"
-                style={{ background: kit[side] }} />
-              <div className={`absolute left-0 top-[9px] -translate-x-1/2 whitespace-nowrap px-1 font-serif text-[0.72rem] leading-[1.25] sm:top-[12px] sm:text-[0.8rem] ${mode === "play" ? `hidden bg-sheet/80 group-data-[on]:block group-data-[on]:bg-ink group-data-[on]:text-paper ${compact ? "" : "sm:block"}` : "bg-sheet/90"}`}>
-                {lastName(s.player.name)}
-                <span className={`num ml-1.5 ${mode === "final" ? "" : mode === "play" ? "hidden group-data-[on]:inline" : "hidden"}`}>{pts.get(`${side}:${s.id}`) ?? 0}</span>
+          return lineups[side][seg].map((s, slot) => {
+            // the away five is called first, then the home five
+            const called = reveal == null || (side === 1 ? slot : 5 + slot) < reveal;
+            return (
+              <div key={marker(side, slot)} ref={(el) => { els.current[marker(side, slot)] = el; }} className="player group pointer-events-none absolute left-0 top-0 z-[5] data-[on]:z-[8]">
+                <div className="transition-[opacity,transform] duration-500 ease-out" style={{ opacity: called ? 1 : 0, transform: called ? "none" : "translateY(-2.5rem) scale(1.5)" }}>
+                  <div className="absolute -translate-x-1/2 -translate-y-1/2 transition-transform duration-150 group-data-[on]:scale-[1.5] max-sm:scale-75 max-sm:group-data-[on]:scale-[1.15]">
+                    <span className="absolute -inset-1 hidden rounded-full border-2 group-data-[on]:block motion-safe:animate-ping" style={{ borderColor: kit[side] }} aria-hidden="true" />
+                    <Portrait pid={s.pid} name={s.player.name} color={kit[side]} size={compact ? 30 : 36} className="rounded-full shadow-[0_0_0_2px_var(--ink),0_3px_5px_rgba(0,0,0,0.35)]" />
+                  </div>
+                  <div className={`absolute left-0 -translate-x-1/2 whitespace-nowrap px-1 font-serif text-[0.72rem] leading-[1.25] sm:text-[0.8rem] ${compact ? "top-[18px]" : "top-[21px]"} ${mode === "play" ? `hidden bg-sheet/80 group-data-[on]:top-[26px] group-data-[on]:block group-data-[on]:bg-ink group-data-[on]:text-paper ${compact ? "" : "sm:block"}` : "bg-sheet/90"}`}>
+                    {lastName(s.player.name)}
+                    <span className={`num ml-1.5 ${mode === "final" ? "" : mode === "play" ? "hidden group-data-[on]:inline" : "hidden"}`}>{pts.get(`${side}:${s.id}`) ?? 0}</span>
+                  </div>
+                </div>
               </div>
-            </div>
-          ));
+            );
+          });
         })}
         <div ref={shadowEl} className="pointer-events-none absolute left-0 top-0 z-[6] -ml-[5px] -mt-[2px] h-[5px] w-[10px] rounded-[50%] bg-ink/30 opacity-0" aria-hidden="true" />
         <div ref={ballEl} className="pointer-events-none absolute left-0 top-0 z-[9] -ml-[6px] -mt-[6px] h-3 w-3 rounded-full border border-ink bg-[#c8641e] opacity-0 shadow-sm" aria-hidden="true" />

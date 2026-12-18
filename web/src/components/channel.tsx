@@ -1,16 +1,21 @@
 "use client";
-// Home between games (the break is about a quarter of every slot): the court keeps playing. First the game that
-// just ended, as a short reel of its moments (lib/pace.ts highlights()), then the next two fives standing at
-// their ends with the countdown and a pick. The reel is placed by the clock, so everyone sees the same cut.
+// Home between games (the break is about a quarter of every slot): the court keeps playing, with the house
+// lights up. First the game that just ended, as a short reel of its moments (lib/pace.ts highlights()), then the
+// next game with the countdown and a pick. In the last seconds before tip-off the arena goes dark, the lamps
+// come on over the floor and the two starting fives are called onto it one by one. All of it is placed by the
+// clock, so everyone sees the same thing.
 import Link from "next/link";
 import { useEffect, useMemo, useRef, useState } from "react";
-import { nickname, type Game, type League } from "@/lib/league";
-import { highlightAt, highlights, reelMs, timeline, watchScale } from "@/lib/pace";
+import { ROUNDS, ROUND_NAMES, entrants, gameSeconds, nickname, type Game, type League, type Tournament } from "@/lib/league";
+import { at, highlightAt, highlights, liveMs, reelMs, timeline, watchScale } from "@/lib/pace";
 import { scheduledOdds } from "@/lib/forecast";
+import { OT_SECONDS, REGULATION_SECONDS, rotation } from "@/lib/sim";
 import { story } from "@/lib/story";
+import { seasonLabel } from "@/lib/types";
+import { winProb } from "@/lib/winprob";
 import { landed } from "@/lib/choreo";
 import { CourtFloor } from "./floor";
-import { Showcase } from "./stage";
+import { Arena, Showcase } from "./stage";
 import { ScoreBug, usePicks } from "./game";
 import { Countdown, tipText } from "./league";
 
@@ -64,7 +69,7 @@ export function Break({ L, last, next, now }: { L: League; last: Game | null; ne
     return (
       <div>
         <Headline long kicker={`Just finished · highlights ${hl.clip + 1} of ${reel.clips.length}`}>{reel.st.headline}.</Headline>
-        <Showcase L={L} g={last} k={clip.last} pending={landed(reel.tl, hl.ms) <= clip.last} clock={{ tl: reel.tl, ms: hl.ms, speed: reel.scale }}
+        <Showcase L={L} g={last} lit={false} k={clip.last} pending={landed(reel.tl, hl.ms) <= clip.last} clock={{ tl: reel.tl, ms: hl.ms, speed: reel.scale }}
           bug={<ScoreBug L={L} g={last} home={last.homeScore} away={last.awayScore} picked={picks[last.id] ?? null}
             center={<><div className="label text-[0.68rem] text-muted">Final</div><div className="label text-[0.68rem] text-accent">Highlights</div></>} />} />
         <p className="mt-2 flex min-h-[2rem] flex-wrap items-baseline gap-x-3 text-[1.05rem] leading-snug md:text-[1.25rem]">
@@ -81,25 +86,35 @@ export function Break({ L, last, next, now }: { L: League; last: Game | null; ne
   const { g } = next;
   const NL = next.L;
   const picked = picks[g.id] ?? null;
+  // the last seconds before tip-off: one bank of lamps, then the other, then the ten are called
+  const toTip = g.tip - clock;
+  const intro = toTip > 0 && toTip <= INTRO_MS;
+  const into = INTRO_MS - toTip;
+  const lamps = !intro ? 0 : into >= LAMP_MS ? 2 : 1;
+  const called = !intro ? 0 : Math.max(0, Math.min(10, Math.floor((into - 2 * LAMP_MS) / CALL_MS) + 1));
   return (
     <div>
-      <Headline kicker={next.note ?? "Next on the floor"}>{nickname(NL, g.away)} at {nickname(NL, g.home)}</Headline>
+      <Headline kicker={intro ? `${next.note ?? "Next on the floor"} · the starting fives` : next.note ?? "Next on the floor"}>{nickname(NL, g.away)} at {nickname(NL, g.home)}</Headline>
       <div className="flex justify-center">
         <ScoreBug L={NL} g={g} home={null} away={null} picked={picked}
           center={<><div className="label text-[0.68rem] text-muted">Tips off in</div><div className="num text-[0.95rem] leading-tight"><Countdown to={g.tip} now={now} /></div></>} />
       </div>
-      <div className="mt-2 grid grid-cols-1 gap-3 md:grid-cols-[minmax(0,1.15fr)_minmax(0,1fr)] md:items-stretch">
-        <div className="flex flex-col justify-center gap-3 border border-ink bg-sheet p-4 md:p-5">
-          <p className="display text-[1.5rem] leading-none md:text-[1.9rem]">Who wins?</p>
-          <div className="grid grid-cols-2 gap-3">
-            <Five L={NL} id={g.away} />
-            <Five L={NL} id={g.home} right />
-            <PickButton L={NL} id={g.away} picked={picked} onPick={() => pick(g.id, g.away)} />
-            <PickButton L={NL} id={g.home} picked={picked} onPick={() => pick(g.id, g.home)} />
-          </div>
-          <Favourite L={NL} g={g} />
-        </div>
-        <CourtFloor L={NL} g={g} mode="intro" compact note={false} />
+      <div className="mt-2">
+        <Arena lit={intro} lamps={lamps}
+          court={<CourtFloor L={NL} g={g} mode="intro" compact note={false} lit={lamps > 0} reveal={intro ? called : undefined} />}
+          side={
+            <div className="flex h-full flex-col justify-center gap-3 p-4">
+              {intro && <Plate L={NL} g={g} called={called} tip={toTip < TIP_MS} />}
+              <p className="display text-[1.5rem] leading-none md:text-[1.9rem]">Who wins?</p>
+              <div className="grid grid-cols-2 gap-3">
+                <Five L={NL} id={g.away} />
+                <Five L={NL} id={g.home} right />
+                <PickButton L={NL} id={g.away} picked={picked} onPick={() => pick(g.id, g.away)} />
+                <PickButton L={NL} id={g.home} picked={picked} onPick={() => pick(g.id, g.home)} />
+              </div>
+              <Favourite L={NL} g={g} />
+            </div>
+          } />
       </div>
       {last && reel && (
         <p className="mt-3 flex flex-wrap items-baseline gap-x-4 gap-y-1 text-[0.95rem] text-ink-2">
@@ -114,6 +129,77 @@ export function Break({ L, last, next, now }: { L: League; last: Game | null; ne
         </p>
       )}
     </div>
+  );
+}
+
+/** The starting-fives intro before a tip-off, real ms: how long it runs, each bank of lamps, each man called, and the last beat. */
+const INTRO_MS = 14_000;
+const LAMP_MS = 1000;
+const CALL_MS = 1050;
+const TIP_MS = 1200;
+
+/** The plate naming the man just called, beside the court: the face is the one arriving on the floor. */
+function Plate({ L, g, called, tip }: { L: League; g: Game; called: number; tip: boolean }) {
+  // the plate keeps its room before the first name, so the panel under it does not jump
+  if (called <= 0) return <div className="h-[4.6rem]" aria-hidden="true" />;
+  const i = called - 1;
+  const id = i < 5 ? g.away : g.home;
+  const s = rotation(L.rosters.get(id)!)[0][i % 5];
+  const t = L.teamById.get(id)!;
+  return (
+    <div key={tip ? "tip" : i} className="moment flex h-[4.6rem] flex-col justify-center bg-paper px-3" style={{ borderLeft: `8px solid ${t.c1}` }} role="status">
+      {tip ? (
+        <div className="display text-[1.6rem] leading-tight">Tip-off</div>
+      ) : (
+        <>
+          <div className="label text-[0.68rem] text-muted">{nickname(L, id)}{s.pos ? ` · ${s.pos}` : ""}</div>
+          <div className="display truncate text-[1.45rem] leading-[1.05]">{s.player.name}</div>
+          <div className="num text-[0.78rem] text-ink-2">{seasonLabel(s.season)}{s.ppg != null ? ` · ${s.ppg.toFixed(1)} points a game` : ""}</div>
+        </>
+      )}
+    </div>
+  );
+}
+
+/**
+ * What rides on the live game, in one strip under its headline: what the winner gets, who is winning it as a
+ * number against the forecast, and how this browser's pick is doing.
+ */
+export function Stakes({ L, T, g, now }: { L: League; T: Tournament; g: Game; now: number }) {
+  const { picks } = usePicks();
+  const tl = useMemo(() => timeline(L, g), [L, g]);
+  const ms = liveMs(tl, g, now);
+  const t = at(tl, ms).t;
+  const n = landed(tl, ms);
+  const p = n > 0 ? g.result.plays[n - 1] : null;
+  const home = p?.home ?? 0, away = p?.away ?? 0;
+  const total = gameSeconds(g);
+  const end = t < REGULATION_SECONDS ? REGULATION_SECONDS : REGULATION_SECONDS + Math.ceil((t - REGULATION_SECONDS + 0.001) / OT_SECONDS) * OT_SECONDS;
+  const left = Math.min(end, total) - t;
+  const pre = scheduledOdds(L, g.home, g.away);
+  const ph = left <= 0 && home === away ? 0.5 : winProb(home - away, left, pre.margin, pre.sd);
+  const fav = pre.p >= 0.5 ? g.home : g.away; // the side the forecast had; its chance is the number shown
+  const pc = (id: string, x: number) => Math.round((id === g.home ? x : 1 - x) * 100);
+  // while the game is still on, a chance is never printed as nothing or as certain
+  const pct = (id: string) => { const v = pc(id, ph); return left > 0 && v === 0 ? "under 1%" : left > 0 && v === 100 ? "over 99%" : `${v}%`; };
+  const opp = g.round < ROUNDS - 1 ? entrants(T, g.round + 1, g.match >> 1, now).find((x) => x && x !== g.home && x !== g.away) : null;
+  const picked = picks[g.id] ?? null;
+  const cell = "px-0 py-1.5 md:px-4 md:first:pl-0 md:last:pr-0";
+  return (
+    <dl className="mb-2 grid grid-cols-1 divide-y divide-rule border-y border-ink text-[0.95rem] leading-snug md:grid-cols-3 md:divide-x md:divide-y-0">
+      <div className={cell}>
+        <dt className="label mr-2 inline text-[0.68rem] text-muted">Winner gets</dt>
+        <dd className="inline">{g.round === ROUNDS - 1 ? "the cup" : opp ? `the ${nickname(L, opp)} in the ${ROUND_NAMES[g.round + 1].toLowerCase()}` : `a place in the ${ROUND_NAMES[g.round + 1].toLowerCase()}`}</dd>
+      </div>
+      <div className={cell} title="From the score, the time left and the forecast for this game. An estimate from an unvalidated model.">
+        <dt className="label mr-2 inline text-[0.68rem] text-muted">{nickname(L, fav)} to win</dt>
+        <dd className="inline"><span className="num font-semibold">{pct(fav)}</span> · forecast {pc(fav, pre.p)}%</dd>
+      </div>
+      <div className={cell}>
+        <dt className="label mr-2 inline text-[0.68rem] text-accent">Your pick</dt>
+        <dd className="inline">{picked ? <>{nickname(L, picked)} · <span className="num">{pct(picked)}</span></> : <span className="text-muted">none for this game</span>}</dd>
+      </div>
+    </dl>
   );
 }
 

@@ -1,13 +1,15 @@
 "use client";
 // Home is a channel: one court with a game always on it, and a thin strip under it. While a cup game is live it
-// plays here; in the break between games the court shows the last game's highlights and then the next two fives
+// plays here, under what rides on it and over its box score so far; in the break between games the court shows
+// the last game's highlights and then the next two fives
 // (components/channel.tsx). The bracket, the ladder and the Lab are a click away in the strip and the masthead.
 import Link from "next/link";
 import { ROUND_GAME, ROUND_NAMES, championAt, cup, cupNumber, floor, nickname } from "@/lib/league";
 import { useLadder, useSince } from "@/lib/useLadder";
 import { useLeague } from "@/lib/useLeague";
 import { Loading } from "@/components/ui";
-import { Break, Headline } from "@/components/channel";
+import { Break, Headline, Stakes } from "@/components/channel";
+import { LiveBoxBar } from "@/components/livebox";
 import { GameStage } from "@/components/game";
 import { TeamChip } from "@/components/ladder";
 import { Countdown, SimLabel } from "@/components/league";
@@ -33,7 +35,9 @@ export default function Home() {
       {live ? (
         <>
           <Headline live kicker={`Live · ${cupName} · ${ROUND_GAME[live.round]}`}>{nickname(L, live.away)} at {nickname(L, live.home)}</Headline>
+          <Stakes L={L} T={T} g={live} now={now} />
           <GameStage key={live.id} L={L} T={T} g={live} now={now} bare />
+          <LiveBoxBar L={L} g={live} now={now} />
         </>
       ) : (
         <Break key={last?.id ?? "start"} L={L} last={last} next={upcoming} now={now} />

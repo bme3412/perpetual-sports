@@ -25,6 +25,7 @@ import { at, highlightAt, highlights, msAt, reelMs, timeline, watchScale } from 
 import { COURT_H, COURT_W, choreo, marker, rimOf, sceneAt, toFull } from "../src/lib/choreo";
 import { rotation } from "../src/lib/sim";
 import { featured, featuredAt } from "../src/lib/feature";
+import { callLines, liveBox } from "../src/lib/call";
 import { buildIndex, search } from "../src/lib/search";
 import { moments } from "../src/lib/moments";
 import { ARC_R, COURT_DEPTH, HOOP, shotSpots } from "../src/lib/shots";
@@ -246,6 +247,19 @@ console.log(`anchors: BOS starters ${[...starters("franchise-bos")].join(", ")} 
       // stories and pacing are checked on a sample: later rounds, and every eighth game of the first round
       if (g.round === 0 && g.match % 8) return;
       const tl = timeline(L, g);
+      // the live box score at the final whistle is the final score, and part-way it is the score at that play
+      const full = liveBox(L, g, plays.length), half = liveBox(L, g, plays.length >> 1);
+      if (full.home.pts !== g.homeScore || full.away.pts !== g.awayScore) fail(`${g.id}: live box score ends ${full.away.pts}-${full.home.pts}, not the final`);
+      const mid = plays[(plays.length >> 1) - 1];
+      if (half.home.pts !== mid.home || half.away.pts !== mid.away) fail(`${g.id}: live box score is off the score at the half-way play`);
+      if (full.home.lines.filter((l) => l.on).length !== 5 || half.away.lines.filter((l) => l.on).length !== 5) fail(`${g.id}: live box score does not have five on the floor`);
+      // the running call: newest first, never more than asked for, and no broken text in it
+      for (const every of [true, false]) {
+        const call = callLines(L, g, tl, plays.length, every, 7);
+        if (!call.length || call.length > 7 || call.some((l, i) => i > 0 && l.k >= call[i - 1].k)) fail(`${g.id}: the call is empty, too long or out of order`);
+        if (broken(call.map((l) => `${l.text} ${l.state} ${l.say}`).join(" "))) fail(`${g.id}: broken text in the call`);
+      }
+      if (callLines(L, g, tl, 0, true).length) fail(`${g.id}: the call has lines before the first play`);
       if (tl.total < 39_000 || tl.total > 151_000) fail(`${g.id}: playback lasts ${Math.round(tl.total / 1000)}s`);
       tl.points.forEach(([m, sec], k) => {
         if (k > 0 && (m < tl.points[k - 1][0] || sec < tl.points[k - 1][1])) fail(`${g.id}: pacing goes backwards at ${k}`);

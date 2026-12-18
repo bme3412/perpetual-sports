@@ -1,7 +1,7 @@
 "use client";
-// A game as something to watch. The picture is the player in the play, on a large card, beside a small court
-// (components/stage.tsx), with the score as a bug above and the score-margin line underneath. Which plays get the
-// card is lib/feature.ts; the rest pass on the court and in one line of caption. The clock slows when the game is
+// A game as something to watch. The picture is the court, with the players on it as faces, beside the running
+// call of the game (components/stage.tsx), with the score as a bug above. A replay has the score-margin line
+// underneath as its transport; a live game does not. The clock slows when the game is
 // close and late and stops a beat on its moments (lib/pace.ts, lib/moments.ts), and the viewer can pick a side
 // before it starts. A replay is a cut of a minute or two by default, or every play at the pace of a live game;
 // the margin line is its transport (drag it to seek). Win probability is kept to the game's own page.
@@ -10,7 +10,7 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { ROUND_GAME, dayAt, findGame, gameSeconds, nickname, statusOf, type Game, type League, type Tournament } from "@/lib/league";
 import { at, liveMs, momentAt, msAt, timeline, watchScale } from "@/lib/pace";
 import { OT_SECONDS, REGULATION_SECONDS, type GameEvent } from "@/lib/sim";
-import { STORY_LABEL, clockText, periodShort, playLine, story } from "@/lib/story";
+import { STORY_LABEL, clockText, periodShort, story } from "@/lib/story";
 import { usePersistent } from "@/lib/store";
 import { seasonLabel } from "@/lib/types";
 import { winProb } from "@/lib/winprob";
@@ -287,28 +287,6 @@ function Matchup({ L, g, picked, onPick, verb }: { L: League; g: Game; picked?: 
   return <div className="flex gap-6">{five(g.away, false)}{five(g.home, true)}</div>;
 }
 
-/** The play that just landed, as one line. It is left blank while that play is the one on the card (`onCard`). */
-function Caption({ L, g, t, hold, onCard }: { L: League; g: Game; t: number; hold: number | null; onCard: number }) {
-  const plays = g.result.plays;
-  let n = 0;
-  while (n < plays.length && plays[n].t <= t) n++;
-  const up = hold != null ? plays[hold] : null;
-  const e = n > 0 && n - 1 !== onCard ? plays[n - 1] : null;
-  const line = e ? playLine(L, g, e, n > 1 ? plays[n - 2].home - plays[n - 2].away : 0) : null;
-  return (
-    <p className="mt-2 flex min-h-[1.8rem] items-baseline gap-3 text-[1rem] leading-snug text-ink-2 md:text-[1.1rem]" aria-live="off">
-      {up || (n > 0 && !e) ? null : line ? (
-        <span>
-          {line.text} <span className={line.key ? "font-semibold text-accent" : "text-ink-2"}>{line.state}</span>
-          {line.key === "lead" && <span className="label ml-2 text-[0.68rem] text-accent">Lead change</span>}
-        </span>
-      ) : (
-        <span className="italic text-muted">Tip-off.</span>
-      )}
-    </p>
-  );
-}
-
 /** The score as a broadcast bug on the court's top edge: away on the left, home on the right, the clock between. */
 export function ScoreBug({ L, g, home, away, center, picked }: { L: League; g: Game; home: number | null; away: number | null; center: React.ReactNode; picked?: string | null }) {
   const kit = kits(L, g); // the swatch is the colour the side wears on the court
@@ -530,13 +508,14 @@ export function GameStage({ L, T, g, now, full = false, bare = false, onOpen, ex
 
       {inMotion && (
         <div className="mx-auto max-w-[72rem]">
-          <Showcase L={L} g={g} k={cardPlay} pending={pos.hold != null} moment={momentAt(tl, playbackMs)}
+          <Showcase L={L} g={g} k={cardPlay} pending={pos.hold != null} moment={momentAt(tl, playbackMs)} every={live || every}
             clock={{ tl, ms: playbackMs, speed, paused: playing && paused }}
             bug={<ScoreBug L={L} g={g} home={home} away={away} picked={picked} center={bugCenter} />} />
-          <Caption L={L} g={g} t={t} hold={pos.hold} onCard={cardPlay} />
-          <div className="mt-1">
-            <FlowChart L={L} g={g} t={t} strip ticks={ticks} seek={playing ? (sec) => playFrom(msAt(tl, sec)) : undefined} onToggle={playing ? () => setPaused((v) => !v) : undefined} />
-          </div>
+          {playing && (
+            <div className="mt-2">
+              <FlowChart L={L} g={g} t={t} strip ticks={ticks} seek={(sec) => playFrom(msAt(tl, sec))} onToggle={() => setPaused((v) => !v)} />
+            </div>
+          )}
           {!(bare && live) && (
             <div className="mt-3 flex flex-wrap items-center gap-2">
               {playing && (
