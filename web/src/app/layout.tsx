@@ -1,13 +1,18 @@
 import type { Metadata } from "next";
-import { Newsreader, Barlow_Condensed, IBM_Plex_Mono } from "next/font/google";
+import { Newsreader, Barlow_Condensed, IBM_Plex_Mono, Alfa_Slab_One, Anton, Outfit } from "next/font/google";
 import Link from "next/link";
 import "./globals.css";
 import { UniverseProvider } from "@/lib/store";
 import { Masthead } from "@/components/Masthead";
 
 const newsreader = Newsreader({ variable: "--font-newsreader", subsets: ["latin", "latin-ext"], style: ["normal", "italic"] });
-const barlow = Barlow_Condensed({ variable: "--font-barlow", subsets: ["latin", "latin-ext"], weight: ["500", "600", "700"] });
+const barlow = Barlow_Condensed({ variable: "--font-barlow", subsets: ["latin", "latin-ext"], weight: ["500", "600", "700"], style: ["normal", "italic"] });
 const plex = IBM_Plex_Mono({ variable: "--font-plex-mono", subsets: ["latin", "latin-ext"], weight: ["400", "500", "600"] });
+
+// the lettering of the team marks (components/Mark.tsx), one face for each rule era; Barlow italic is the fourth
+const slab = Alfa_Slab_One({ variable: "--font-slab", subsets: ["latin"], weight: "400" });
+const anton = Anton({ variable: "--font-anton", subsets: ["latin"], weight: "400" });
+const outfit = Outfit({ variable: "--font-outfit", subsets: ["latin"], weight: ["800"] });
 
 export const metadata: Metadata = {
   title: "Perpetual Sports — Historical NBA Roster Lab",
@@ -16,7 +21,7 @@ export const metadata: Metadata = {
 
 export default function RootLayout({ children }: LayoutProps<"/">) {
   return (
-    <html lang="en" className={`${newsreader.variable} ${barlow.variable} ${plex.variable} antialiased`}>
+    <html lang="en" className={`${newsreader.variable} ${barlow.variable} ${plex.variable} ${slab.variable} ${anton.variable} ${outfit.variable} antialiased`}>
       <body className="min-h-screen">
         <UniverseProvider>
           <Masthead />

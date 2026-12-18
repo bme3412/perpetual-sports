@@ -4,6 +4,7 @@ import { RULE_SETS } from "@/lib/matchup";
 import { nickname, type Game, type League } from "@/lib/league";
 import { gameStats, type PlayerLine, type TeamStats } from "@/lib/recap";
 import { seasonLabel } from "@/lib/types";
+import { TeamMark } from "./Mark";
 
 export const eraName = (id: string) => RULE_SETS.find((r) => r.id === id)?.label ?? id;
 
@@ -19,9 +20,10 @@ export function SimLabel({ className = "" }: { className?: string }) {
 export function TeamTag({ L, id, size = "md", link = true }: { L: League; id: string; size?: "sm" | "md" | "lg"; link?: boolean }) {
   const t = L.teamById.get(id)!;
   const text = size === "lg" ? "text-[1.6rem]" : size === "sm" ? "text-[0.95rem]" : "text-[1.15rem]";
+  // the team's mark (components/Mark.tsx) stands where a swatch of its colours used to
   const body = (
     <span className="inline-flex max-w-full min-w-0 items-center gap-2">
-      <span className="inline-block h-3 w-3 shrink-0" style={{ background: t.c1, boxShadow: `inset -4px 0 0 ${t.c2}` }} aria-hidden="true" />
+      <TeamMark team={t} size={size === "lg" ? 34 : size === "sm" ? 20 : 24} />
       {/* a tag is a label, not a sentence: "Duke", where prose says "the Duke alumni" */}
       <span className={`display ${text} -mb-[0.14em] truncate pb-[0.14em] leading-none`}>{t.kind === "college" ? nickname(L, id).replace(/ alumni$/, "") : nickname(L, id)}</span>
     </span>
