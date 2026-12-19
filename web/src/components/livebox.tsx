@@ -70,16 +70,19 @@ function Side({ L, t, side, color, last }: { L: League; t: LiveTeam; side: numbe
   );
 }
 
-/** The live game's box score as a bar that opens: closed, it names the leading scorers so far. */
-export function LiveBoxBar({ L, g, now }: { L: League; g: Game; now: number }) {
+/**
+ * The box score of a game in motion, open from the start: its bar names the leading scorers so far and closes it.
+ * A live game is placed by the clock (`now`); a replay passes how many plays have landed (`plays`).
+ */
+export function LiveBoxBar({ L, g, now, plays }: { L: League; g: Game; now?: number; plays?: number }) {
   const tl = useMemo(() => timeline(L, g), [L, g]);
-  const n = landed(tl, liveMs(tl, g, now));
+  const n = plays ?? landed(tl, liveMs(tl, g, now ?? g.tip));
   const box = liveBox(L, g, n);
   const kit = kits(L, g);
   const leaders = [...box.home.lines, ...box.away.lines].filter((l) => l.pts > 0).sort((a, b) => b.pts - a.pts).slice(0, 4)
     .map((l) => `${lastName(L.U.stintById.get(l.id)?.player.name ?? "")} ${l.pts}`);
   return (
-    <details className="group mt-3 border border-ink bg-sheet">
+    <details open className="group mt-3 border border-ink bg-sheet">
       <summary className="flex cursor-pointer list-none flex-wrap items-baseline justify-between gap-x-4 gap-y-1 px-3 py-2.5 hover:bg-wood/40">
         <span className="display text-[1.1rem]">Live box score</span>
         <span className="num min-w-0 flex-1 truncate text-[0.8rem] text-ink-2">{leaders.join(" · ")}</span>

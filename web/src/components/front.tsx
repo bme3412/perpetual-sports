@@ -4,7 +4,8 @@
 // nothing here runs the simulator.
 import Link from "next/link";
 import { useMemo } from "react";
-import { ROUND_GAME, ROUND_NAMES, cup, cupNumber, nickname, powerText, standing, statusOf, teamPower, type Game, type League, type Tournament } from "@/lib/league";
+import { ROUND_GAME, cup, cupNumber, nickname, powerText, standing, statusOf, teamPower, type Game, type League, type Tournament } from "@/lib/league";
+import { cupOdds, oddsText } from "@/lib/odds";
 import { feature, gameStats, type Feature, type PlayerLine } from "@/lib/recap";
 import { seasonLabel } from "@/lib/types";
 import { Countdown, TeamTag, tipText } from "./league";
@@ -196,23 +197,31 @@ function ComingUp({ L, games, now }: { L: League; games: Game[]; now: number }) 
 /** The top seeds still standing, and the lowest seed still alive. */
 function StillAlive({ L, T, now }: { L: League; T: Tournament; now: number }) {
   const alive = T.seeds.filter((id) => standing(T, id, now).state !== "out");
-  const favs = alive.slice(0, 4);
   // the lowest seed that has actually won a game: a team that has not played yet is not a story
   const longest = [...alive].reverse().find((id) => T.games.some((g) => g.winner === id && g.end <= now));
   const fallen = T.seeds.slice(0, 8).filter((id) => standing(T, id, now).state === "out");
+  // each team's chance of winning the cup from here (lib/odds.ts): recomputed when a tie finishes
+  const done = T.games.filter((g) => g.end <= now).length;
+  const odds = useMemo(() => cupOdds(L, T, now), [L, T, done]); // eslint-disable-line react-hooks/exhaustive-deps
+  const likely = [...alive].sort((a, b) => (odds.get(b)?.title ?? 0) - (odds.get(a)?.title ?? 0)).slice(0, 5);
   return (
     <div>
       <h3 className="display text-[1.6rem]">Still alive</h3>
-      <p className="mt-1 text-[0.95rem] text-ink-2">{alive.length} of {T.seeds.length} teams left in {T.theme.title}.</p>
+      <p className="mt-1 text-[0.95rem] text-ink-2">{alive.length} of {T.seeds.length} teams left in {T.theme.title}. The likeliest to win it:</p>
       <ul className="mt-3 space-y-1.5">
-        {favs.map((id) => (
-          <li key={id} className="flex items-baseline justify-between gap-3">
-            <span className="flex items-baseline gap-2"><span className="num w-6 text-right text-[0.78rem] text-muted">{T.seedOf.get(id)}</span><TeamTag L={L} id={id} size="sm" /></span>
-            <span className="label text-[0.6rem] text-muted">{ROUND_NAMES[standing(T, id, now).round]}</span>
-          </li>
-        ))}
+        {likely.map((id) => {
+          const p = odds.get(id)?.title ?? 0;
+          return (
+            <li key={id} className="grid grid-cols-[minmax(0,1fr)_5rem_3.4rem] items-center gap-3">
+              <span className="flex min-w-0 items-baseline gap-2"><span className="num w-6 flex-none text-right text-[0.78rem] text-muted">{T.seedOf.get(id)}</span><TeamTag L={L} id={id} size="sm" /></span>
+              <span className="relative h-2 bg-rule/60" aria-hidden="true"><span className="absolute inset-y-0 left-0 bg-ink" style={{ width: `${Math.min(100, p * 100)}%` }} /></span>
+              <span className="num text-right text-[0.9rem]">{oddsText(p)}</span>
+            </li>
+          );
+        })}
       </ul>
-      {longest && !favs.includes(longest) && (
+      <p className="mt-2 text-[0.78rem] italic text-muted">The chance of winning the cup, from each team&apos;s strength and the bracket in front of it. An estimate.</p>
+      {longest && !likely.includes(longest) && (
         <div className="mt-4 border-l-4 border-accent bg-sheet px-3 py-2">
           <div className="label text-[0.6rem] text-accent">The longest shot still winning</div>
           <div className="mt-0.5 flex items-baseline gap-2"><span className="num text-[1.4rem] leading-none">{T.seedOf.get(longest)}</span><TeamTag L={L} id={longest} /></div>

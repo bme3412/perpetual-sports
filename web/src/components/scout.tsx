@@ -18,11 +18,9 @@ export function ScoutingReport({ t, sc }: { t: LeagueTeam; sc: Scout }) {
   return (
     <section className="rule-heavy mt-8 pt-6">
       <div className="flex flex-wrap items-baseline justify-between gap-x-6 gap-y-1">
-        <h2 className="display text-[1.9rem]">Scouting report</h2>
+        <h2 className="display text-[1.9rem]">The report in detail</h2>
         <span className="label text-[0.68rem] text-muted">Ranked against all {sc.n} teams on the ladder · ratings are estimates</span>
       </div>
-      <p className="mt-3 max-w-4xl text-[1.25rem] leading-snug md:text-[1.4rem]">{sc.verdict}</p>
-      <div className="mt-6"><ScoutBrief sc={sc} /></div>
 
       <div className="mt-7 grid grid-cols-1 gap-x-12 gap-y-8 lg:grid-cols-12">
         <div className="space-y-6 lg:col-span-7">
@@ -219,7 +217,7 @@ export function NumbersTable({ rot, box }: { rot: RotationLine[]; box: Map<strin
       </table>
       <p className="mt-2 text-[0.8rem] italic leading-snug text-muted">
         Box numbers are each player&apos;s real averages that season, with his own team. Minutes and shots are how the simulator plays this
-        roster: starters 36 minutes, the first five reserves 18, 12, 12, 12 and 6, the last two only when needed; shots go by usage.
+        roster: each man&apos;s real minutes fitted to a team&apos;s 240, with anyone past the tenth man held for routs; shots go by usage. A game bends the plan: starters close a tight one and fouls sit a man down.
       </p>
     </div>
   );

@@ -8,8 +8,9 @@ import { type Game, type League } from "@/lib/league";
 import { MOMENT_LABEL } from "@/lib/moments";
 import { COURT_H, COURT_W, choreo, landed, marker, sceneAt, standing, toFull, type Scene } from "@/lib/choreo";
 import type { Placed, Timeline } from "@/lib/pace";
+import { hotNow } from "@/lib/call";
 import { shotSpots } from "@/lib/shots";
-import { rotation } from "@/lib/sim";
+import { lineupsOf } from "@/lib/sim";
 import { lastName } from "@/lib/story";
 import type { Stint } from "@/lib/types";
 import { FullCourtSvg } from "./Court";
@@ -80,7 +81,8 @@ export function CourtFloor({ L, g, mode = "play", clock, moment, bug, note = tru
   L: League; g: Game; mode?: "play" | "final" | "intro"; clock?: Clock; moment?: Placed | null; bug?: React.ReactNode; note?: boolean; compact?: boolean;
   lit?: boolean; reveal?: number;
 }) {
-  const lineups = useMemo<[Stint[][], Stint[][]]>(() => [rotation(L.rosters.get(g.home)!), rotation(L.rosters.get(g.away)!)], [L, g]);
+  // the fives the game was played with, stint by stint (lib/sim.ts: they depend on the game, not only on the roster)
+  const lineups = useMemo<[Stint[][], Stint[][]]>(() => lineupsOf(g.result, L.rosters.get(g.home)!, L.rosters.get(g.away)!), [L, g]);
   const ch = useMemo(() => choreo(g, lineups), [g, lineups]);
   const spots = useMemo(() => shotSpots(g), [g]);
   const still = useMemo(() => standing(), []);
@@ -88,11 +90,14 @@ export function CourtFloor({ L, g, mode = "play", clock, moment, bug, note = tru
   const playing = mode === "play" && !!clock;
   const plays = g.result.plays;
   const n = mode === "final" ? plays.length : playing ? landed(clock.tl, clock.ms) : 0;
-  const seg = mode === "final" ? 7 : n < plays.length ? plays[n].seg : plays.length ? plays[plays.length - 1].seg : 0;
+  const seg = mode === "final" ? lineups[0].length - 1 : n < plays.length ? plays[n].seg : plays.length ? plays[plays.length - 1].seg : 0;
 
   // points so far, keyed by marker (the same player-season can be on both teams)
   const pts = new Map<string, number>();
   for (let k = 0; k < n; k++) pts.set(`${plays[k].side}:${plays[k].by}`, (pts.get(`${plays[k].side}:${plays[k].by}`) ?? 0) + plays[k].pts);
+
+  // who is on a run of makes: fire behind his face, more of it the longer the run
+  const hot = mode === "play" ? hotNow(g, n) : null;
 
   const box = useRef<HTMLDivElement>(null);
   const els = useRef<(HTMLDivElement | null)[]>([]);
@@ -198,10 +203,19 @@ export function CourtFloor({ L, g, mode = "play", clock, moment, bug, note = tru
           return lineups[side][seg].map((s, slot) => {
             // the away five is called first, then the home five
             const called = reveal == null || (side === 1 ? slot : 5 + slot) < reveal;
+            // 1 for three or four in a row, 2 for five or six, 3 from seven
+            const run = hot?.get(`${side}:${s.id}`) ?? 0;
+            const fire = run >= 7 ? 3 : run >= 5 ? 2 : run >= 3 ? 1 : 0;
             return (
               <div key={marker(side, slot)} ref={(el) => { els.current[marker(side, slot)] = el; }} className="player group pointer-events-none absolute left-0 top-0 z-[5] data-[on]:z-[8]">
                 <div className="transition-[opacity,transform] duration-500 ease-out" style={{ opacity: called ? 1 : 0, transform: called ? "none" : "translateY(-2.5rem) scale(1.5)" }}>
                   <div className="absolute -translate-x-1/2 -translate-y-1/2 transition-transform duration-150 group-data-[on]:scale-[1.5] max-sm:scale-75 max-sm:group-data-[on]:scale-[1.15]">
+                    {fire > 0 && (
+                      <>
+                        <span className="flame" style={{ inset: `${-58 - 14 * fire}% ${-22 - 4 * fire}% -14%` }} aria-hidden="true" />
+                        <span className="flame" style={{ inset: `${-40 - 12 * fire}% ${-10 - 3 * fire}% -10%` }} aria-hidden="true" />
+                      </>
+                    )}
                     <span className="absolute -inset-1 hidden rounded-full border-2 group-data-[on]:block motion-safe:animate-ping" style={{ borderColor: kit[side] }} aria-hidden="true" />
                     <Portrait pid={s.pid} name={s.player.name} color={kit[side]} size={compact ? 30 : 36} className="rounded-full shadow-[0_0_0_2px_var(--ink),0_3px_5px_rgba(0,0,0,0.35)]" />
                   </div>

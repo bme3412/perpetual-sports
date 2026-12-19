@@ -9,7 +9,7 @@
 import { featured } from "./feature";
 import { gameSeconds, nickname, type Game, type League } from "./league";
 import type { Timeline } from "./pace";
-import { rotation } from "./sim";
+import { lineupsOf, type Change } from "./sim";
 import { clockText, lastName, playLine } from "./story";
 import { seasonLabel } from "./types";
 
@@ -29,6 +29,8 @@ export interface CallLine {
   /** the commentator's second line, or "" */
   say: string;
   big: boolean;
+  /** makes in a row with this basket, when that is enough to be heating up; otherwise 0 */
+  hot: number;
 }
 
 const MILESTONES = [20, 30, 40, 50, 60];
@@ -50,12 +52,15 @@ export function callLines(L: League, g: Game, tl: Timeline, n: number, every: bo
   const moment = new Map(tl.moments.map((m) => [m.play, m]));
   const keep = every ? null : new Set(featured(L, g, tl, CUT_GAP_MS));
   const pts = new Map<string, number>();
+  const streak = new Map<string, number>();
   const out: CallLine[] = [];
   for (let k = 0; k < n && k < plays.length; k++) {
     const p = plays[k];
     const who = `${p.side}:${p.by}`;
     const before = pts.get(who) ?? 0;
     pts.set(who, before + p.pts);
+    if (p.kind === "two" || p.kind === "three") streak.set(who, (streak.get(who) ?? 0) + 1);
+    else if (p.kind === "miss2" || p.kind === "miss3") streak.delete(who);
     const m = moment.get(k);
     if (keep && !keep.has(k) && !m) continue;
     const s = L.U.stintById.get(p.by);
@@ -65,6 +70,8 @@ export function callLines(L: League, g: Game, tl: Timeline, n: number, every: bo
     const key = p.t > 1440 ? line.key : null;
     const round = MILESTONES.find((x) => before < x && before + p.pts >= x);
     const says: string[] = [];
+    // the first play of a stint carries who came on for it
+    if (every && k > 0 && p.seg !== plays[k - 1].seg) { const subs = subsLine(L, g, p.seg); if (subs) says.push(subs); }
     if (m) says.push(`${m.title}. ${m.sub}.`);
     if (round) says.push(`That is ${before + p.pts} for ${lastName(s.player.name)}.${s.ppg != null ? ` He averaged ${s.ppg.toFixed(1)} in ${seasonLabel(s.season)}.` : ""}`);
     out.push({
@@ -74,12 +81,55 @@ export function callLines(L: League, g: Game, tl: Timeline, n: number, every: bo
       text: line.text, state: line.state, key,
       say: says.join(" "),
       big: p.pts > 0 && (!!m || !!round || key != null),
+      hot: (p.kind === "two" || p.kind === "three") && (streak.get(who) ?? 0) >= HOT_FROM ? streak.get(who)! : 0,
     });
     if (out.length > max) out.shift();
   }
   const lines = out.reverse();
   cache.set(g, { key, lines });
   return lines;
+}
+
+// ---------------------------------------------------------------- substitutions
+const WHY: Record<Change["why"], string> = { fouls: "", rest: "", rout: "with the game out of reach", close: "to close it out" };
+/** The changes made for stint `seg`, in a sentence a team: "Kukoč in for Longley, who has 3 fouls." */
+function subsLine(L: League, g: Game, seg: number): string {
+  const name = (id: string) => lastName(L.U.stintById.get(id)?.player.name ?? "");
+  const out: string[] = [];
+  for (const side of [0, 1] as const) {
+    const cs = g.result.changes.filter((c) => c.seg === seg && c.side === side);
+    if (!cs.length) continue;
+    const team = nickname(L, side === 0 ? g.home : g.away);
+    if (cs.length >= 4) { out.push(cs[0].why === "rout" ? `The ${team} empty their bench.` : cs[0].why === "close" ? `The ${team} starters are back to close it out.` : `A new five for the ${team}.`); continue; }
+    const parts = cs.slice(0, 3).map((c) => `${name(c.in)} for ${name(c.out)}${c.why === "fouls" ? `, who has ${c.fouls} fouls` : ""}`);
+    const why = cs.every((c) => c.why === cs[0].why) ? WHY[cs[0].why] : "";
+    out.push(`${team}: ${parts.join("; ")}${why ? ` ${why}` : ""}.`);
+  }
+  return out.join(" ");
+}
+
+// ---------------------------------------------------------------- who is hot
+/** Makes in a row before a player counts as heating up (the first of lib/moments.ts HOT_AT). */
+export const HOT_FROM = 3;
+const hotCache = new WeakMap<Game, { n: number; hot: Map<string, number> }>();
+
+/**
+ * The players on a run of makes once `n` plays have landed, keyed `${side}:${stint id}`, with how many in a row.
+ * A miss ends it; free throws and turnovers neither add to it nor end it.
+ */
+export function hotNow(g: Game, n: number): Map<string, number> {
+  const hit = hotCache.get(g);
+  if (hit?.n === n) return hit.hot;
+  const streak = new Map<string, number>();
+  const plays = g.result.plays;
+  for (let k = 0; k < n && k < plays.length; k++) {
+    const p = plays[k], key = `${p.side}:${p.by}`;
+    if (p.kind === "two" || p.kind === "three") streak.set(key, (streak.get(key) ?? 0) + 1);
+    else if (p.kind === "miss2" || p.kind === "miss3") streak.delete(key);
+  }
+  const hot = new Map([...streak].filter(([, v]) => v >= HOT_FROM));
+  hotCache.set(g, { n, hot });
+  return hot;
 }
 
 // ---------------------------------------------------------------- the box score so far
@@ -103,7 +153,7 @@ export function liveBox(L: League, g: Game, n: number): LiveBox {
   const plays = g.result.plays;
   const ids = [g.home, g.away];
   const rosters = ids.map((id) => L.rosters.get(id) ?? []);
-  const fives = rosters.map((r) => rotation(r));
+  const fives = lineupsOf(g.result, rosters[0], rosters[1]);
   const seg = plays.length ? plays[Math.min(n, plays.length - 1)].seg : 0;
   const blank = (id: string, side: number): LiveLine => ({
     id, pts: 0, fgm: 0, fga: 0, tpm: 0, tpa: 0, ftm: 0, fta: 0, reb: 0, ast: 0, tov: 0, pm: 0,

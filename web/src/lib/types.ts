@@ -103,6 +103,10 @@ export interface Stint {
   fg3p: number | null;
   fg3a: number | null;
   ftp: number | null;
+  /** field-goal attempts, free-throw attempts and personal fouls a game */
+  fga: number | null;
+  fta: number | null;
+  pf: number | null;
   // observed advanced
   per: number | null;
   tsp: number | null;

@@ -54,9 +54,69 @@ export interface LeagueTeam {
    */
   edge?: number;
   /** what a real season team really did: its record, its net rating (points per 100 possessions) and whether it made the playoffs. Observed. */
-  real?: { w: number; l: number; net: number; playoffs: boolean };
+  real?: RealSeason;
   /** a roster built in the Lab: never in pool.json */
   guest?: boolean;
+}
+
+/**
+ * A real team's season as it happened (Basketball-Reference's team summary). Observed. The first four fields are
+ * always there; the rest came later to the record and are absent for the oldest seasons.
+ */
+export interface RealSeason {
+  w: number;
+  l: number;
+  net: number;
+  playoffs: boolean;
+  /** how many teams the league had, which every rank below is out of */
+  teams?: number;
+  /** points per 100 possessions scored and allowed, possessions per 48 minutes, and average margin */
+  ortg?: number;
+  drtg?: number;
+  pace?: number;
+  mov?: number;
+  age?: number;
+  arena?: string;
+  /** the four factors at each end, as rates: shooting (eFG%), turnovers per 100 plays, rebounding share, free throws made per shot */
+  efg?: number; tov?: number; orb?: number; ft?: number;
+  oefg?: number; otov?: number; drb?: number; oft?: number;
+  /** threes as a share of its shots, and the league's that season */
+  x3par?: number;
+  lg3par?: number;
+  /** where it stood in the league that season, 1 being best for the team (for pace, fastest); a key is missing where the number is */
+  rank?: Partial<Record<"wins" | "net" | "off" | "def" | "pace" | "efg" | "tov" | "orb" | "ft" | "oefg" | "otov" | "drb" | "oft" | "x3par", number>>;
+  /** its regular season game by game (data/raw/Games.csv); absent where the game file does not reach or does not agree with the record */
+  games?: SeasonGames;
+  /** its playoff series in order; absent if it played none or the game file does not reach that spring */
+  series?: PlayoffSeries[];
+}
+
+/** One game from a team's side: the day, the opponent's name, the score and whether it was at home. */
+export interface GameNote { date: string; opp: string; pf: number; pa: number; home: boolean }
+/** Records are [won, lost]. Observed. */
+export interface SeasonGames {
+  /** at home and away; absent before 1975, when many games were on neutral courts the file does not mark */
+  home?: [number, number];
+  road?: [number, number];
+  /** games decided by three points or fewer */
+  close: [number, number];
+  /** against teams that finished above .500 */
+  winning: [number, number];
+  /** its first twenty games */
+  start: [number, number];
+  /** longest runs of wins and of defeats */
+  streakW: number;
+  streakL: number;
+  /** widest win and heaviest defeat */
+  best: GameNote;
+  worst?: GameNote;
+}
+export interface PlayoffSeries {
+  opp: string;
+  w: number;
+  l: number;
+  /** the last two rounds are named; earlier ones are not (byes make their number uncertain) */
+  round?: "finals" | "semis";
 }
 
 /** A team's measured games in summary (lib/power.ts). Simulated. */
@@ -66,6 +126,12 @@ export interface SimRecord {
   /** points a game, for and against */
   pf: number;
   pa: number;
+  /**
+   * its offence and its defence: points per 100 possessions beside the average game under the same rules, so a team
+   * from a slow era is not read as unable to score. For `def`, lower is better.
+   */
+  off: number;
+  def: number;
   /** threes as a share of its field-goal attempts, and assists per made basket */
   tpr: number;
   ast: number;

@@ -6,17 +6,15 @@ import Link from "next/link";
 import { useEffect, useMemo, useState } from "react";
 import { scheduledOdds } from "@/lib/forecast";
 import { CALLS_PER_DAY } from "@/lib/ladder";
-import { GUEST_ID, nickname, powerOf, powerText, type League } from "@/lib/league";
+import { GUEST_ID, nickname, powerOf, type League } from "@/lib/league";
 import type { LeagueTeam, TeamKind } from "@/lib/leagueDef";
 import { scoutTeam } from "@/lib/scout";
 import { encodeRoster } from "@/lib/share";
 import { seasonLabel, type Stint } from "@/lib/types";
 import type { useLadder } from "@/lib/useLadder";
-import { TeamMark } from "./Mark";
 import { TIERS } from "./climb";
-import { eraName } from "./league";
 import { Portrait } from "./Portrait";
-import { ScoutBrief } from "./scout";
+import { ScoutSheet } from "./scoutsheet";
 
 type Ladder = ReturnType<typeof useLadder>;
 
@@ -138,36 +136,23 @@ export function RungBar({ rank, total, own, color }: { rank: number; total: numb
 /** The panel that opens under a rung on the ladder. */
 export function TeamScout({ base, ladder, id, onCall }: { base: League; ladder: Ladder; id: string; onCall: (idx: number) => void }) {
   const t = base.teamById.get(id)!;
-  return (
-    <div className="space-y-4 bg-sheet p-4 md:p-5" style={{ boxShadow: `inset 4px 0 0 ${t.c1}` }}>
-      <div className="flex items-start gap-4">
-        <TeamMark team={t} size={64} />
-        <div>
-        <div className="kicker">{KIND_LABEL[t.kind]}</div>
-        <div className="display mt-1 text-[1.6rem] leading-[1.05]">{t.name}</div>
-        <div className="label mt-1.5 text-[0.68rem] text-muted">Strength {powerText(powerOf(base, t))} · home court: {eraName(t.homeEra).toLowerCase()} rules</div>
-        </div>
-      </div>
-      <TeamFive L={base} id={id} size={68} />
-      <Report base={base} order={ladder.order} id={id} />
-      <Versus ladder={ladder} base={base} id={id} onCall={onCall} />
-      <div className="flex flex-wrap gap-x-5 gap-y-1">
-        <Link href={`/league?t=${encodeURIComponent(id)}`} className="label text-[0.7rem] text-accent hover:underline">Full team page →</Link>
-        <Link href={labLink(t, base.rosters.get(id)!)} className="label text-[0.7rem] text-accent hover:underline">Open the roster in the Lab →</Link>
-      </div>
-    </div>
-  );
-}
-
-/** The scouting report in short, for a team opened on the Ladder: the verdict, the outlook and how it plays. */
-function Report({ base, order, id }: { base: League; order: LeagueTeam[] | null; id: string }) {
+  const order = ladder.order;
   const sc = useMemo(() => (order ? scoutTeam(base, order, id) : null), [base, order, id]);
-  if (!sc) return null;
+  const span = useMemo(() => {
+    const ps = (order ?? []).map((x) => powerOf(base, x));
+    return { lo: Math.min(0, ...ps), hi: Math.max(0, ...ps) };
+  }, [base, order]);
+  if (!sc || !order) return null;
+  const at = order.findIndex((x) => x.id === id);
   return (
-    <div className="border-t border-rule pt-4">
-      <div className="label text-[0.72rem] text-muted">Scouting report</div>
-      <p className="mt-1.5 max-w-4xl text-[1.12rem] leading-snug">{sc.verdict}</p>
-      <div className="mt-4"><ScoutBrief sc={sc} /></div>
+    <div style={{ boxShadow: `inset 4px 0 0 ${t.c1}` }}>
+      <ScoutSheet base={base} t={t} sc={sc} rung={at < 0 ? null : (ladder.team && at >= ladder.team.pos ? at + 2 : at + 1)} span={span}>
+        <Versus ladder={ladder} base={base} id={id} onCall={onCall} />
+        <div className="flex flex-wrap gap-x-5 gap-y-1">
+          <Link href={`/league?t=${encodeURIComponent(id)}`} className="label text-[0.7rem] text-accent hover:underline">Full team page →</Link>
+          <Link href={labLink(t, base.rosters.get(id)!)} className="label text-[0.7rem] text-accent hover:underline">Open the roster in the Lab →</Link>
+        </div>
+      </ScoutSheet>
     </div>
   );
 }

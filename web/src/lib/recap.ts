@@ -4,7 +4,7 @@
 
 import { nickname, type Game, type League } from "./league";
 import { RULE_SETS } from "./matchup";
-import { REGULATION_SECONDS, rotation, type BoxLine } from "./sim";
+import { REGULATION_SECONDS, lineupsOf, type BoxLine } from "./sim";
 import { lastName, periodOf, story, timeLeft } from "./story";
 import { seasonLabel } from "./types";
 
@@ -29,7 +29,8 @@ export function gameStats(L: League, g: Game): GameStats {
   if (hit) return hit;
   const R = g.result;
   const rosters = [L.rosters.get(g.home), L.rosters.get(g.away)] as const;
-  const fives = rosters.map((r) => (r ? rotation(r) : null));
+  const played = rosters[0] && rosters[1] ? lineupsOf(R, rosters[0], rosters[1]) : null;
+  const fives = [played?.[0] ?? null, played?.[1] ?? null];
   const boxes = [R.boxA, R.boxB];
   const lines = boxes.map((box, k) => {
     const starters = new Set((rosters[k] ?? []).slice(0, 5).map((s) => s.id));
@@ -225,7 +226,7 @@ export function recap(L: League, g: Game): string[] {
   if (plus && plus.pm != null && plus.pm >= 12) {
     out.push(`The ${W} were +${plus.pm} in the ${plus.min} minutes ${name(plus.id)} played` +
       (plus.starter ? "." : `, the best mark on the team, from a reserve.`) +
-      (w.dnp.length ? ` ${list(w.dnp.map(last))} did not play: the rotation only goes ten deep.` : ""));
+      (w.dnp.length ? ` ${list(w.dnp.map(last))} did not play.` : ""));
   }
   if (g.result.overtimes === 0 && Math.abs(g.homeScore - g.awayScore) <= 3 && st.kind !== "late") {
     const lastScore = [...g.result.events].reverse().find((e) => e.t <= REGULATION_SECONDS);

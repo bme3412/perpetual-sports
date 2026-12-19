@@ -716,6 +716,8 @@ def main():
                 "rpg": num(r["trb_per_game"]), "apg": num(r["ast_per_game"]), "spg": num(r["stl_per_game"]),
                 "bpg": num(r["blk_per_game"]), "tov": num(r["tov_per_game"]), "fgp": num(r["fg_percent"]),
                 "fg3p": num(r["x3p_percent"]), "fg3a": num(r["x3pa_per_game"]), "ftp": num(r["ft_percent"]),
+                # what the simulation needs to play a man as he played: his shots, his trips to the line, his fouls
+                "fga": num(r["fga_per_game"]), "fta": num(r["fta_per_game"]), "pf": num(r["pf_per_game"]),
                 # observed advanced (source-calculated)
                 "per": num(ad.get("per")) if ad else None, "tsp": num(ad.get("ts_percent")) if ad else None,
                 "usg": num(ad.get("usg_percent")) if ad else None, "ws": num(ad.get("ws")) if ad else None,

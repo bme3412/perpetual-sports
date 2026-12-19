@@ -7,6 +7,7 @@ import {
   teamBox, teamGames, wildcardSlot, type League as LeagueT, type Tournament,
   powerOf, powerText,
 } from "@/lib/league";
+import { cupOdds, oddsText } from "@/lib/odds";
 import { ladderOrder, rankOfIndex } from "@/lib/ladder";
 import { rosterFromShare } from "@/lib/resolveSlots";
 import { useLadder } from "@/lib/useLadder";
@@ -19,6 +20,7 @@ import { Countdown, SimLabel, TeamTag, eraName, tipText } from "@/components/lea
 import { LineupCourt } from "@/components/Court";
 import { KIND_LABEL, TeamFacts, Versus, labLink } from "@/components/team";
 import { NumbersTable, PlayerCard, ScoutingReport } from "@/components/scout";
+import { ScoutSheet } from "@/components/scoutsheet";
 import { ordinal, scoutTeam } from "@/lib/scout";
 import { TIERS } from "@/components/climb";
 
@@ -137,6 +139,8 @@ function EnterView({ base, now, share, setEntry }: { base: LeagueT; now: number;
 function CupView({ L, T, now, today }: { L: LeagueT; T: Tournament; now: number; today: number }) {
   const champ = championAt(T, now);
   const played = T.games.filter((g) => g.end <= now).length;
+  // each team's chance of winning the cup from here (lib/odds.ts): recomputed when a tie finishes
+  const odds = useMemo(() => cupOdds(L, T, now), [L, T, played]); // eslint-disable-line react-hooks/exhaustive-deps
   return (
     <div className="pt-10">
       <div className="flex flex-wrap items-end justify-between gap-4">
@@ -144,8 +148,8 @@ function CupView({ L, T, now, today }: { L: LeagueT; T: Tournament; now: number;
           <div className="kicker">The Daily Cup · No. {cupNumber(T.day)}</div>
           <h1 className="display mt-2 text-[2.6rem] md:text-[3.8rem]">{T.theme.title}</h1>
           <p className="mt-2 max-w-2xl text-[1.05rem] text-ink-2">
-            {T.theme.blurb} {T.seeds.length} teams, single elimination, games back to back until a champion is crowned. The higher seed
-            hosts under its own era&apos;s rules.
+            {T.theme.blurb} {T.seeds.length} teams, knocked out tie by tie until a champion is crowned. Each tie is a best-of-seven; the game
+            on the floor is the one that decides it.
           </p>
         </div>
         <div className="text-right">
@@ -177,7 +181,7 @@ function CupView({ L, T, now, today }: { L: LeagueT; T: Tournament; now: number;
                 <li key={id} className="flex break-inside-avoid items-center justify-between gap-2 border-b border-rule py-1">
                   <span className="flex min-w-0 items-center gap-2 whitespace-nowrap"><span className="num w-6 shrink-0 text-right text-xs text-muted">{i + 1}</span><TeamTag L={L} id={id} size="sm" /></span>
                   <span className={`label shrink-0 text-[0.68rem] ${s.state === "out" ? "text-muted" : "text-ink"}`}>
-                    {s.state === "champion" ? "Champion" : s.state === "alive" ? "In" : `Out · ${ROUND_NAMES[s.round].replace("Round of ", "R")}`}
+                    {s.state === "champion" ? "Champion" : s.state === "alive" ? `In · ${oddsText(odds.get(id)?.title ?? 0)}` : `Out · ${ROUND_NAMES[s.round].replace("Round of ", "R")}`}
                   </span>
                 </li>
               );
@@ -303,6 +307,8 @@ function TeamView({ L, base, id, T, now }: { L: LeagueT; base: LeagueT; id: stri
       </div>
 
       {!t.guest && <div className="mt-7"><TeamFacts L={L} id={id} /></div>}
+
+      {sc && <div className="mt-8 border border-rule"><ScoutSheet base={base} t={t} sc={sc} rung={rank} /></div>}
 
       {sc && <ScoutingReport t={t} sc={sc} />}
 

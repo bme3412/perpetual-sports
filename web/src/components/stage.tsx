@@ -68,9 +68,12 @@ export function Call({ L, g, tl, n, every, pending }: { L: League; g: Game; tl: 
         )}
         {lines.map((l, i) => (
           <li key={l.k} className={`grid grid-cols-[2.5rem_minmax(0,1fr)] gap-2.5 border-b border-rule py-2 ${i === 0 ? "land" : ""}`}>
-            <Portrait pid={l.pid} name={l.name} color={kit[l.side]} size={i === 0 && !up ? 40 : 34} className="rounded-full" />
+            <span className="relative block self-start">
+              {l.hot > 0 && <span className="flame" style={{ inset: "-55% -22% -12%" }} aria-hidden="true" />}
+              <Portrait pid={l.pid} name={l.name} color={kit[l.side]} size={i === 0 && !up ? 40 : 34} className="relative rounded-full" />
+            </span>
             <div className="min-w-0">
-              <div className="num text-[0.68rem] text-muted">{l.clock} · {l.score}</div>
+              <div className="num text-[0.68rem] text-muted">{l.clock} · {l.score}{l.hot > 0 && <span className="label ml-2 text-[0.62rem] text-accent">{l.hot} straight</span>}</div>
               <p className={`leading-snug ${l.big ? "text-[1.05rem] font-semibold" : "text-[0.95rem]"}`}>
                 {l.text}
                 {l.state && <span className={l.key ? " text-accent" : " font-normal text-ink-2"}> {l.state}</span>}

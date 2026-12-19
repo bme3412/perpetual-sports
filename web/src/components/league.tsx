@@ -69,6 +69,7 @@ export function BoxScore({ L, g }: { L: League; g: Game }) {
           <td className="num py-1 text-right">{b.reb}</td>
           <td className="num py-1 text-right">{b.ast}</td>
           <td className="num py-1 text-right text-muted">{b.tov}</td>
+          <td className={`num py-1 text-right ${b.pf >= 6 ? "font-semibold text-bad" : "text-muted"}`} title={b.pf >= 6 ? "Fouled out" : undefined}>{b.pf}</td>
           <td className={`num py-1 text-right ${b.pm == null ? "text-muted" : b.pm > 0 ? "text-ok" : b.pm < 0 ? "text-bad" : "text-muted"}`}>{b.pm == null ? "–" : b.pm > 0 ? `+${b.pm}` : b.pm}</td>
         </tr>
       );
@@ -76,7 +77,7 @@ export function BoxScore({ L, g }: { L: League; g: Game }) {
     const head = (label: string) => (
       <tr className="label border-b border-ink text-left text-[0.62rem] text-muted">
         <th className="py-1 font-normal">{label}</th>
-        {["MIN", "PTS", "FG", "3P", "FT", "OREB", "REB", "AST", "TO", "+/−"].map((h) => <th key={h} className="py-1 text-right font-normal">{h}</th>)}
+        {["MIN", "PTS", "FG", "3P", "FT", "OREB", "REB", "AST", "TO", "PF", "+/−"].map((h) => <th key={h} className="py-1 text-right font-normal">{h}</th>)}
       </tr>
     );
     return (
@@ -91,7 +92,7 @@ export function BoxScore({ L, g }: { L: League; g: Game }) {
               {t.dnp.map((id) => (
                 <tr key={id} className="border-b border-rule text-muted">
                   <td className="py-1 pr-2">{L.U.stintById.get(id)?.player.name}</td>
-                  <td colSpan={10} className="label py-1 text-right text-[0.62rem]">Did not play · out of the rotation</td>
+                  <td colSpan={11} className="label py-1 text-right text-[0.62rem]">Did not play</td>
                 </tr>
               ))}
               <tr className="border-t-2 border-ink font-semibold">
@@ -105,6 +106,7 @@ export function BoxScore({ L, g }: { L: League; g: Game }) {
                 <td className="num py-1.5 text-right">{t.reb}</td>
                 <td className="num py-1.5 text-right">{t.ast}</td>
                 <td className="num py-1.5 text-right">{t.tov}</td>
+                <td className="num py-1.5 text-right">{t.lines.reduce((s, l) => s + l.pf, 0)}</td>
                 <td />
               </tr>
               <tr className="text-muted">
@@ -114,7 +116,7 @@ export function BoxScore({ L, g }: { L: League; g: Game }) {
                 <td className="num py-0.5 text-right text-[0.78rem]">{pc(t.fgm, t.fga)}</td>
                 <td className="num py-0.5 text-right text-[0.78rem]">{pc(t.tpm, t.tpa)}</td>
                 <td className="num py-0.5 text-right text-[0.78rem]">{pc(t.ftm, t.fta)}</td>
-                <td colSpan={5} />
+                <td colSpan={6} />
               </tr>
             </tbody>
           </table>
@@ -187,7 +189,7 @@ export function BoxScore({ L, g }: { L: League; g: Game }) {
         {side(S.home)}
       </div>
       <p className="mt-3 text-[0.8rem] italic text-muted">
-        Simulated. +/− is the score while he was on the floor, from the rotation the simulator plays. The last two on a twelve-man roster only play when the rotation needs them.
+        Simulated. Minutes follow what each man really played, bent by the game: starters close a tight one, benches empty in a rout, and fouls sit a man down. +/− is the score while he was on the floor.
       </p>
     </div>
   );

@@ -66,6 +66,8 @@ interface Beat {
   /** markers: who ends the play, who has the ball before it, who rebounds it, who takes it away */
   by: number;
   handler: number;
+  /** who brings the ball up: the five's point man, or whoever already has it after an offensive rebound */
+  carry: number;
   reb: number;
   steal: number;
   made: boolean;
@@ -77,6 +79,19 @@ interface Beat {
 export interface Choreo { beats: Beat[]; tip: Pt[] }
 
 const cache = new WeakMap<Game, Choreo>();
+
+/**
+ * The slot of the man who brings the ball up for a five: its best playmaker among the guards, or among the wings
+ * when it has no guard, and only among the big men when it has nothing else. A centre does not dribble it up.
+ */
+function pointMan(five: Stint[]): number {
+  const pla = (s: Stint) => s.A.pla ?? 50;
+  for (const group of [["PG", "SG"], ["SF"], ["PF", "C"]]) {
+    const at = five.map((s, i) => ({ s, i })).filter(({ s }) => (s.pos ? group.includes(s.pos) : group[0] === "SF")).sort((a, b) => pla(b.s) - pla(a.s))[0];
+    if (at) return at.i;
+  }
+  return 0;
+}
 
 /** `lineups`: rotation() of the home and the away roster, as components/floor.tsx already has them. */
 export function choreo(g: Game, lineups: [Stint[][], Stint[][]]): Choreo {
@@ -127,7 +142,9 @@ export function choreo(g: Game, lineups: [Stint[][], Stint[][]]): Choreo {
     }
     const handler = kind === "shot" && p.ast ? marker(off, slotOf(off, p.seg, p.ast, p.slot)) : by;
     const prev = k > 0 ? plays[k - 1] : null;
-    return { side: off, seg: p.seg, t: p.t, kind, by, handler, reb, steal, made: p.pts > 0, sameEnd: !!prev && prev.side === off, set, fin };
+    const sameEnd = !!prev && prev.side === off;
+    const carry = sameEnd ? handler : marker(off, pointMan(lineups[off][p.seg]));
+    return { side: off, seg: p.seg, t: p.t, kind, by, carry, handler, reb, steal, made: p.pts > 0, sameEnd, set, fin };
   });
   // the tip: both fives around the centre circle, each on the half it defends
   const tip: Pt[] = new Array(10);
@@ -230,12 +247,18 @@ export function sceneAt(ch: Choreo, tl: Timeline, ms: number, scale: number): Sc
 
   const rim = rimOf(b.side);
   let ball: Scene["ball"];
-  let focus = b.handler;
+  let focus = b.carry;
   if (u < aS) {
-    // bringing it up: finish the play before, then get the ball to whoever starts this one
+    // bringing it up: finish the play before, then get the ball to the man who carries it, and from him, late, to
+    // whoever starts this play
     const reach = Math.max(1, T * 0.8);
-    const handler = held(pos[b.handler], rim, u);
-    if (u >= reach) ball = handler;
+    const handler = held(pos[b.carry], rim, u);
+    const passAt = Math.max(reach, aS - Math.min(450, aS * 0.3));
+    if (u >= reach) {
+      const handed = b.carry !== b.handler && u >= passAt;
+      ball = handed ? flight(pos[b.carry], held(pos[b.handler], rim, u), ease((u - passAt) / Math.max(1, aS - passAt)), 0.14) : handler;
+      if (handed) focus = b.handler;
+    }
     else if (!prev) ball = flight({ x: COURT_W / 2, y: COURT_H / 2 }, handler, ease(u / reach), 0.5);
     else if (fresh) ball = flight({ x: COURT_W / 2, y: 6 }, handler, ease(u / reach), 0.14); // a new period: inbounded from the side
     else if (prev.kind === "tov") ball = flight(pos[prev.steal], handler, ease(u / reach), 0.1);
@@ -262,7 +285,7 @@ export function sceneAt(ch: Choreo, tl: Timeline, ms: number, scale: number): Sc
     else if (passed && a < 0.42) ball = flight(pos[b.handler], pos[b.by], ease((a - 0.12) / 0.3), 0.16);
     else if (a < 0.62) ball = held(pos[b.by], rim, u);
     else ball = flight(pos[b.by], rim, (a - 0.62) / 0.38, 1);
-    if (!passed || a >= 0.3) focus = b.by;
+    focus = !passed || a >= 0.3 ? b.by : b.handler;
   }
   return { pos, ball, seg: b.seg, focus, n };
 }

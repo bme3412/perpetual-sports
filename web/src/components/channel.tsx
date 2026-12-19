@@ -6,10 +6,11 @@
 // clock, so everyone sees the same thing.
 import Link from "next/link";
 import { useEffect, useMemo, useRef, useState } from "react";
-import { ROUNDS, ROUND_NAMES, entrants, gameSeconds, nickname, type Game, type League, type Tournament } from "@/lib/league";
+import { ROUNDS, ROUND_NAMES, entrants, gameSeconds, nickname, teamPower, type Game, type League, type Tournament } from "@/lib/league";
+import { seriesChance } from "@/lib/odds";
 import { at, highlightAt, highlights, liveMs, reelMs, timeline, watchScale } from "@/lib/pace";
 import { scheduledOdds } from "@/lib/forecast";
-import { OT_SECONDS, REGULATION_SECONDS, rotation } from "@/lib/sim";
+import { OT_SECONDS, REGULATION_SECONDS } from "@/lib/sim";
 import { story } from "@/lib/story";
 import { seasonLabel } from "@/lib/types";
 import { winProb } from "@/lib/winprob";
@@ -106,6 +107,7 @@ export function Break({ L, last, next, now }: { L: League; last: Game | null; ne
             <div className="flex h-full flex-col justify-center gap-3 p-4">
               {intro && <Plate L={NL} g={g} called={called} tip={toTip < TIP_MS} />}
               <p className="display text-[1.5rem] leading-none md:text-[1.9rem]">Who wins?</p>
+              {g.series && <p className="-mt-1.5 text-[0.85rem] text-muted">A best-of-seven. The game on the floor is the one that decides it.</p>}
               <div className="grid grid-cols-2 gap-3">
                 <Five L={NL} id={g.away} />
                 <Five L={NL} id={g.home} right />
@@ -144,7 +146,7 @@ function Plate({ L, g, called, tip }: { L: League; g: Game; called: number; tip:
   if (called <= 0) return <div className="h-[4.6rem]" aria-hidden="true" />;
   const i = called - 1;
   const id = i < 5 ? g.away : g.home;
-  const s = rotation(L.rosters.get(id)!)[0][i % 5];
+  const s = L.rosters.get(id)![i % 5];
   const t = L.teamById.get(id)!;
   return (
     <div key={tip ? "tip" : i} className="moment flex h-[4.6rem] flex-col justify-center bg-paper px-3" style={{ borderLeft: `8px solid ${t.c1}` }} role="status">
@@ -223,11 +225,13 @@ function PickButton({ L, id, picked, onPick }: { L: League; id: string; picked: 
 
 /** Who the forecast favours in this game, in a few words (lib/forecast.ts: the pairing simulated beforehand). */
 function Favourite({ L, g }: { L: League; g: Game }) {
-  const p = useMemo(() => scheduledOdds(L, g.home, g.away).p, [L, g.home, g.away]);
-  const fav = p >= 0.5 ? g.home : g.away;
+  const se = g.series;
+  // a cup tie is a series, so the forecast is for the tie: from the two teams' strengths (lib/odds.ts)
+  const p = useMemo(() => (se ? seriesChance(teamPower(L, se.hi) - teamPower(L, se.lo)) : scheduledOdds(L, g.home, g.away).p), [L, g.home, g.away, se]);
+  const fav = p >= 0.5 ? (se ? se.hi : g.home) : se ? se.lo : g.away;
   return (
-    <p className="text-[0.85rem] text-muted" title="The same pairing simulated 400 times on this court. An estimate from an unvalidated model.">
-      Forecast: {nickname(L, fav)} {Math.round(Math.max(p, 1 - p) * 100)}% · {tipText(g.tip)}
+    <p className="text-[0.85rem] text-muted" title={se ? "The chance of winning the best-of-seven, from the two teams' measured strengths. An estimate from an unvalidated model." : "The same pairing simulated 400 times on this court. An estimate from an unvalidated model."}>
+      Forecast: {nickname(L, fav)} {Math.round(Math.max(p, 1 - p) * 100)}%{se ? " to win the tie" : ""} · {tipText(g.tip)}
     </p>
   );
 }

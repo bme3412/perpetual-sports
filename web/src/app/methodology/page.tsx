@@ -99,11 +99,15 @@ export default function Methodology() {
 
       <h2 id="league" className="display mt-10 scroll-mt-6 text-[1.9rem]">The Daily Cup simulation</h2>
       <p className="mt-3">
-        Every 24 hours is a new single-elimination cup of up to 128 teams, drawn from a pool of about 750: real single-season teams
+        Every 24 hours is a new knockout cup of up to 128 teams, drawn from a pool of about 750: real single-season teams
         (that year&apos;s twelve players by minutes), each franchise&apos;s best of each decade, colleges&apos; NBA alumni, the 30
         all-time franchise rosters and the themed challenge rosters. Each day&apos;s field comes from one kind of team, with an Open Cup
-        every seventh day; a smaller field gives its top seeds byes. Seeds follow each team&apos;s strength (below), with a little seeded noise, so the same teams do not always meet. The higher seed hosts, and games
-        are played under the home team&apos;s era rules. A day starts at 02:00 UTC: 9 pm Eastern in winter, 10 pm in summer.
+        every seventh day; a smaller field gives its top seeds byes. Seeds follow each team&apos;s strength (below), with a little seeded noise, so the same teams do not always meet. Each tie is a best-of-seven, because a single
+        game between good teams is close to a coin weighted 70&ndash;30 and a cup is seven of them in a row: the higher seed hosts games
+        one, two, five and seven, and every game is played under its host&apos;s era rules. The whole series is simulated; the game
+        on the floor is its last, the one that decided it, so whoever wins the game shown goes through. Each team&apos;s chance of
+        winning the cup is worked out exactly from the bracket, taking the chance of one team beating another over a series from
+        their two strengths (a single game strays about 13 points from what the strengths say, and the host is worth about 3). A day starts at 02:00 UTC: 9 pm Eastern in winter, 10 pm in summer.
       </p>
       <p className="mt-3">
         A roster entered from the Lab as a wildcard is private. There is no server, so it takes one seed&apos;s place in that browser
@@ -129,9 +133,22 @@ export default function Methodology() {
         The cup, the Ladder and the Lab&apos;s exhibitions against the champions use one engine,
         <span className="num"> possession-v0</span>. It plays each possession out: a turnover check (playmaking against defense), a shooter
         weighted by usage and scoring, a two- or three-point attempt, a make chance from the shooter&apos;s rating against the on-court
-        defense and rim protection, free throws, offensive rebounds and assists. Each era sets the pace, the share of threes and how much each
-        skill counts. A ten-man rotation plays fixed minutes. A small home edge and a small &ldquo;rubber band&rdquo; (leaders ease off,
-        trailers push) keep margins realistic.
+        defense and rim protection, free throws, offensive rebounds and assists. Each era sets the pace and how much each skill counts.
+        A small home edge and a small &ldquo;rubber band&rdquo; (leaders ease off, trailers push) keep margins realistic.
+      </p>
+      <p className="mt-3">
+        Players play as they really did. A shot is a three as often as that share of the man&apos;s own attempts was, scaled by how
+        much more or less of it the rules in force have than his own time had (a shooter of the 1980s takes more today, up to two and a
+        half times as many); a player from before the three-point line takes none under any rules. A shot draws two free throws as
+        often as he really got to the line. On the court, each five has a point man, its best playmaker among the guards, who brings
+        the ball up; a centre does not.
+      </p>
+      <p className="mt-3">
+        A game is sixteen three-minute stints, and before each a five is picked. Every man is owed a share of the team&apos;s 240
+        minutes from what he really played, and whoever is furthest behind his share at a position goes in. The game bends that plan:
+        inside the last six minutes of a game within twelve points the starters are on, a rout in the fourth quarter empties both
+        benches, and fouls sit a man down (two in the first quarter, three by half-time, four in the third, five before the last six
+        minutes; the sixth puts him out). Fouls come as often as each man really committed them.
       </p>
       <p className="mt-3">
         The engine keeps every possession in order: each shot, made or missed, each rebound, free-throw trip and turnover. That log is

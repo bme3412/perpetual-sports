@@ -23,7 +23,7 @@ import {
 } from "../src/lib/ladder";
 import { at, highlightAt, highlights, msAt, reelMs, timeline, watchScale } from "../src/lib/pace";
 import { COURT_H, COURT_W, choreo, marker, rimOf, sceneAt, toFull } from "../src/lib/choreo";
-import { rotation } from "../src/lib/sim";
+import { lineupsOf } from "../src/lib/sim";
 import { featured, featuredAt } from "../src/lib/feature";
 import { callLines, liveBox } from "../src/lib/call";
 import { buildIndex, search } from "../src/lib/search";
@@ -207,7 +207,18 @@ console.log(`anchors: BOS starters ${[...starters("franchise-bos")].join(", ")} 
     if (losers.size !== n - 1 || losers.has(T.champion)) fail(`${tag}: ${losers.size} eliminated teams, champion ${T.champion}`);
     if (T.games[0].tip !== T.start || T.games[T.games.length - 1].end > T.start + DAY_MS || T.games[T.games.length - 1].round !== ROUNDS - 1) fail(`${tag}: the day does not open with a tip-off and close with the final`);
     T.games.forEach((g, i) => {
-      if (g.homeSeed >= g.awaySeed) fail(`${g.id}: the lower seed hosts`);
+      // a tie is a series: the game shown is its last, hosted by whoever had that game, and its winner took four
+      const se = g.series;
+      if (!se) fail(`${g.id}: a cup game with no series`);
+      else {
+        const [hw, lw] = se.wins, n = se.games.length;
+        if (Math.max(hw, lw) !== 4 || hw + lw !== n || n < 4 || n > 7) fail(`${g.id}: a series of ${n} games ended ${hw}-${lw}`);
+        if (T.seedOf.get(se.hi)! >= T.seedOf.get(se.lo)!) fail(`${g.id}: the series has its seeds the wrong way round`);
+        if (g.winner !== (hw > lw ? se.hi : se.lo)) fail(`${g.id}: the game shown was not won by the series winner`);
+        const lastGame = se.games[n - 1];
+        if (lastGame.home !== g.home || lastGame.homeScore !== g.homeScore || lastGame.awayScore !== g.awayScore) fail(`${g.id}: the game shown is not the last of its series`);
+        if (g.home !== ([0, 0, 1, 1, 0, 1, 0][n - 1] === 0 ? se.hi : se.lo)) fail(`${g.id}: game ${n} is on the wrong court`);
+      }
       if (i > 0 && (g.tip < T.games[i - 1].end || Math.abs(g.tip - T.games[i - 1].tip - T.slot) > 2)) fail(`${g.id}: tip-offs are not evenly spaced`);
       if (g.end - g.tip < 5 * 60_000 || g.end - g.tip > 15 * 60_000) fail(`${g.id}: live for ${Math.round((g.end - g.tip) / 60_000)} minutes`);
       // nothing about a game is known before its feeders finish, and everything once they have
@@ -225,7 +236,7 @@ console.log(`anchors: BOS starters ${[...starters("franchise-bos")].join(", ")} 
         if (q.home !== ph || q.away !== pa) fail(`${g.id}: play log running score wrong at ${k}`);
         if (k > 0 && q.t < plays[k - 1].t) fail(`${g.id}: plays out of order at ${k}`);
         if (q.kind !== "ft" && q.kind !== "tov") shots++;
-        if (q.seg < 0 || q.seg > 7 || q.slot < 0 || q.slot > 4) fail(`${g.id}: play ${k} has seg ${q.seg}, slot ${q.slot}`);
+        if (q.seg < 0 || q.seg >= g.result.fives[0].length || q.slot < 0 || q.slot > 4) fail(`${g.id}: play ${k} has seg ${q.seg}, slot ${q.slot}`);
       });
       const fga = [...g.result.boxA, ...g.result.boxB].reduce((t, x) => t + x.fga, 0);
       if (ph !== g.homeScore || pa !== g.awayScore || shots !== fga) fail(`${g.id}: play log gives ${ph}-${pa} on ${shots} shots, box score ${g.homeScore}-${g.awayScore} on ${fga}`);
@@ -293,7 +304,7 @@ console.log(`anchors: BOS starters ${[...starters("franchise-bos")].join(", ")} 
       });
       // the court (lib/choreo.ts): ten players and a ball, always on the floor, the same every time; when a
       // shot lands its shooter is on its spot and the ball is at the rim he shoots at
-      const fives: [Stint[][], Stint[][]] = [rotation(L.rosters.get(g.home)!), rotation(L.rosters.get(g.away)!)];
+      const fives = lineupsOf(g.result, L.rosters.get(g.home)!, L.rosters.get(g.away)!);
       const ch = choreo(g, fives);
       for (const scale of [watchScale(tl), watchScale(tl) / 4]) {
         for (let i = 0; i <= 60; i++) {
@@ -417,13 +428,20 @@ console.log(`anchors: BOS starters ${[...starters("franchise-bos")].join(", ")} 
   // team scouting reports: every ladder team, ranks in range, the rotation fills 240 minutes, no broken text
   const order = ladderOrder(L);
   // every pool team has a measured strength, and the rungs are in that order
-  if (def.teams.some((t) => !Number.isFinite(t.power) || !t.sim || !(t.sim.win >= 0 && t.sim.win <= 1))) fail("pool: a team has no measured strength; rerun scripts/export-league.ts");
+  if (def.teams.some((t) => !Number.isFinite(t.power) || !t.sim || !(t.sim.win >= 0 && t.sim.win <= 1) || !Number.isFinite(t.sim.off) || !Number.isFinite(t.sim.def))) fail("pool: a team has no measured strength; rerun scripts/export-league.ts");
   if (order.some((t, i) => i > 0 && t.power! > order[i - 1].power!)) fail("ladder: the rungs are not in order of strength");
   // strength reads against an average real team: the real teams' numbers sit level with their real net ratings
   const realTeams = def.teams.filter((t) => t.kind === "season" && t.real);
   if (Math.abs(realTeams.reduce((s, t) => s + (t.power! - t.real!.net), 0) / realTeams.length) > 0.15) fail("pool: strength is not set level with the real teams' net ratings");
   for (const t of order) {
     const sc = scoutTeam(L, order, t.id);
+    // the report as a page (components/scoutsheet.tsx): complete, and no broken text in any line of it
+    const sh = sc.sheet;
+    const lines = [sh.subtitle, sh.headline, ...sh.lead, ...sh.sections.flatMap((s) => [s.title, s.body]), ...sh.glance.flatMap((g) => [g.title, g.sub]), sh.takeaways.strength, sh.takeaways.question, sh.takeaways.risk, sh.love.note, sh.series, sh.verdict ?? sc.verdict];
+    if (sh.glance.length !== 3 || sh.sections.length < 3 || sh.love.five.length !== 5 || sh.look.names.length !== 5 || sh.look.to.some((i) => i === sh.look.from)) fail(`scout ${t.id}: the sheet is incomplete`);
+    if (lines.some((x) => !x || broken(x) || /undefined|NaN|null| {2}/.test(x))) fail(`scout ${t.id}: broken text on the sheet: ${lines.find((x) => !x || broken(x) || /undefined|NaN|null| {2}/.test(x))}`);
+    // a real team is written up from its season: its record leads
+    if (t.real && !sh.lead[0].includes(`${t.real.w}–${t.real.l}`)) fail(`scout ${t.id}: a real team's report does not open on its record`);
     if (sc.dims.some((d) => d.rank < 1 || d.rank > order.length)) fail(`scout ${t.id}: a rank out of range`);
     const mins = sc.rotation.reduce((a, r) => a + r.min, 0);
     if (mins !== 240) fail(`scout ${t.id}: the rotation plays ${mins} minutes`);

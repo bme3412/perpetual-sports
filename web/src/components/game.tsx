@@ -10,7 +10,7 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { ROUND_GAME, dayAt, findGame, gameSeconds, nickname, powerOf, powerText, statusOf, type Game, type League, type Tournament } from "@/lib/league";
 import { at, liveMs, momentAt, msAt, timeline, watchScale } from "@/lib/pace";
 import { OT_SECONDS, REGULATION_SECONDS, type GameEvent } from "@/lib/sim";
-import { STORY_LABEL, clockText, periodShort, story } from "@/lib/story";
+import { STORY_LABEL, clockText, periodShort, seriesText, story } from "@/lib/story";
 import { usePersistent } from "@/lib/store";
 import { seasonLabel } from "@/lib/types";
 import { winProb } from "@/lib/winprob";
@@ -19,6 +19,7 @@ import { GameFeature } from "@/components/gameStory";
 import { BoxScore, Countdown, SimLabel, TeamTag, eraName, tipText } from "@/components/league";
 import { CourtFloor, kits } from "@/components/floor";
 import { Showcase } from "@/components/stage";
+import { LiveBoxBar } from "@/components/livebox";
 import { landed } from "@/lib/choreo";
 import { featured, featuredAt } from "@/lib/feature";
 
@@ -433,7 +434,7 @@ export function GameStage({ L, T, g, now, full = false, bare = false, onOpen, ex
         <div className="mt-5"><Matchup L={L} g={g} picked={picked} onPick={own ? undefined : (team) => pick(g.id, team)} /></div>
         <ForecastLine L={L} g={g} />
         <p className="mt-3 text-[0.88rem] italic text-muted">
-          {round}. {eraNote} {own ? "It plays here live" : "Pick a side before it tips off; it then plays here live"}, for about {Math.round((g.end - g.tip) / 60_000)} minutes.
+          {round}. {g.series ? "The tie is a best-of-seven, and this is the game that decides it. " : ""}{eraNote} {own ? "It plays here live" : "Pick a side before it tips off; it then plays here live"}, for about {Math.round((g.end - g.tip) / 60_000)} minutes.
         </p>
       </div>
     );
@@ -485,6 +486,7 @@ export function GameStage({ L, T, g, now, full = false, bare = false, onOpen, ex
           <>
             <div className="label text-[0.68rem] text-muted">Final{!sealed && g.result.overtimes ? ` · ${g.result.overtimes > 1 ? `${g.result.overtimes}OT` : "OT"}` : ""}</div>
             <div className="label text-[0.68rem] text-muted">{round}</div>
+            {g.series && <div className="label text-[0.68rem] text-muted">{sealed ? "The deciding game of seven" : `Series ${seriesText(g)}`}</div>}
           </>
         } />
       )}
@@ -529,6 +531,8 @@ export function GameStage({ L, T, g, now, full = false, bare = false, onOpen, ex
               {!full && !bare && <Link href={page} className="label ml-auto border border-ink px-3 py-2 text-[0.72rem] hover:bg-wood">Open the game →</Link>}
             </div>
           )}
+          {/* the box score so far, under any game in motion; Home puts its own under the live game */}
+          {!bare && <LiveBoxBar L={L} g={g} plays={n} />}
           {full && (
             <details className="group mt-4 border-t border-rule pt-2">
               <summary className="label cursor-pointer list-none text-[0.72rem] text-muted hover:text-accent">Win probability <span className="inline-block transition-transform group-open:rotate-90">›</span></summary>

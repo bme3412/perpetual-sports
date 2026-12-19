@@ -75,7 +75,7 @@ export interface Game {
   day: number;
   round: number;
   match: number;
-  /** the higher seed hosts, under its own era's rules */
+  /** the host, whose era's rules the game is played under. In a cup tie this is the game that decided the series. */
   home: string;
   away: string;
   homeSeed: number;
@@ -89,7 +89,26 @@ export interface Game {
   awayScore: number;
   winner: string;
   loser: string;
+  /** a cup tie is a series (see play()): this game is its last. Absent on exhibitions and Ladder games. */
+  series?: Series;
 }
+
+/**
+ * A cup tie: a best-of-seven between the two teams, of which the game shown is the one that decided it. `hi` is
+ * the higher seed, which has the extra home game. Everything here gives the result away, so it is shown only once
+ * the game has been seen.
+ */
+export interface Series {
+  hi: string;
+  lo: string;
+  /** games won by the higher seed and by the lower */
+  wins: [number, number];
+  /** every game in order: who hosted and the score, host first */
+  games: { home: string; homeScore: number; awayScore: number }[];
+}
+/** Who hosts each game of a tie: the higher seed (0) has games one, two, five and seven. */
+export const SERIES_HOSTS = [0, 0, 1, 1, 0, 1, 0];
+export const SERIES_WINS = 4;
 
 export interface Tournament {
   day: number;
@@ -137,14 +156,31 @@ export const teamPower = (L: League, id: string) => { const t = L.teamById.get(i
 /** "+17.7", "−2.5": strength as it is printed. */
 export const powerText = (v: number) => `${v < 0 ? "−" : "+"}${Math.abs(v).toFixed(1)}`;
 
+/**
+ * One cup tie. A single game between good teams is close to a coin weighted 70-30, and a cup is seven of them in a
+ * row, so a tie is played as a best-of-seven: the higher seed hosts games one, two, five and seven, each game under
+ * its host's era rules. The series is played out here in full; the game put on the floor is its last, the one that
+ * decided it, so the winner of the game shown is the team that goes through.
+ */
 function play(L: League, id: string, day: number, round: number, match: number, a: string, b: string, seedOf: Map<string, number>): Omit<Game, "tip" | "end"> {
-  const [home, away] = seedOf.get(a)! < seedOf.get(b)! ? [a, b] : [b, a];
-  const era = L.teamById.get(home)!.homeEra;
-  const result = simulateGame(L.rosters.get(home)!, L.rosters.get(away)!, RULE_SETS.find((x) => x.id === era)!, hashSeed("game", L.def.version, L.def.dataVersion, id), edgesOf(L, home, away));
+  const [hi, lo] = seedOf.get(a)! < seedOf.get(b)! ? [a, b] : [b, a];
+  const wins: [number, number] = [0, 0];
+  const games: Series["games"] = [];
+  let last: { home: string; away: string; era: string; result: GameResult } | null = null;
+  for (let n = 0; n < SERIES_HOSTS.length && wins[0] < SERIES_WINS && wins[1] < SERIES_WINS; n++) {
+    const home = SERIES_HOSTS[n] === 0 ? hi : lo, away = home === hi ? lo : hi;
+    const era = L.teamById.get(home)!.homeEra;
+    const result = simulateGame(L.rosters.get(home)!, L.rosters.get(away)!, RULE_SETS.find((x) => x.id === era)!, hashSeed("game", L.def.version, L.def.dataVersion, id, n), edgesOf(L, home, away));
+    wins[(result.scoreA > result.scoreB ? home : away) === hi ? 0 : 1]++;
+    games.push({ home, homeScore: result.scoreA, awayScore: result.scoreB });
+    last = { home, away, era, result };
+  }
+  const { home, away, era, result } = last!;
   const homeWon = result.scoreA > result.scoreB;
   return {
     id, day, round, match, home, away, homeSeed: seedOf.get(home)!, awaySeed: seedOf.get(away)!, era,
     result, homeScore: result.scoreA, awayScore: result.scoreB, winner: homeWon ? home : away, loser: homeWon ? away : home,
+    series: { hi, lo, wins, games },
   };
 }
 
