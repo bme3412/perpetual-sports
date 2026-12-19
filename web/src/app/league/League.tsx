@@ -297,6 +297,7 @@ function TeamView({ L, base, id, T, now }: { L: LeagueT; base: LeagueT; id: stri
           <h1 className="display mt-2 text-[2.6rem] md:text-[3.8rem]" style={{ textDecoration: `underline ${t.c1}`, textUnderlineOffset: 10, textDecorationThickness: 4 }}>
             {t.name}
           </h1>
+          {t.about && <p className="mt-3 max-w-[60ch] text-[1.02rem] leading-snug text-ink-2">{t.about}.</p>}
           <div className="label mt-3 text-muted">
             Strength {powerText(powerOf(L, t))}
             {rank != null && <> · <Link href="/ladder" className="hover:text-accent">No. {rank} of {total} on the ladder{tier ? `, ${tier.name.toLowerCase()}` : ""}</Link>{own != null && <span className="text-accent"> · your team is No. {own}</span>}</>}

@@ -376,7 +376,8 @@ export function feature(L: League, g: Game, inCup: boolean): Feature {
     headline = `${Ws} beat the ${Ls} ${w.pts}–${l.pts}`;
     dekLead = st.headline + ".";
   }
-  const top = stars.find((s) => s.side === "w")!;
+  // the winners' best man; in the rare game whose three stars all lost, the best man on the floor
+  const top = stars.find((s) => s.side === "w") ?? stars[0];
   // the oddity goes in the standfirst once: not again when it is already the lead, and not again in the recap below
   const oddInDek = !!odd[0] && odd[0].v >= 7 && (odd[0].id !== top.id || dekLead === odd[0].text);
   const dek = `${dekLead} ${name(top.id)} had ${top.line.pts}${top.line.fga ? ` on ${top.line.fgm}-of-${top.line.fga} shooting` : ""}${oddInDek && dekLead !== odd[0].text ? `; ${odd[0].text.replace(/\.$/, "")}` : ""}.`;

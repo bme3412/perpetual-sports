@@ -2,6 +2,7 @@
 // The scouting report on a team's page (app/league ?t=<id>): the read on the team, then a card for every player.
 import type { LeagueTeam } from "@/lib/leagueDef";
 import { COMPARE_KEYS } from "@/lib/matchup";
+import { usePlayerNote } from "@/lib/notes";
 import { ordinal, playerRead, type RotationLine, type Scout } from "@/lib/scout";
 import { ATTR_LABEL, heightLabel, seasonLabel, type AttrKey, type Stint } from "@/lib/types";
 import { Accolades, fmt } from "./ui";
@@ -119,6 +120,7 @@ function Stat({ big, small, title }: { big: string; small: string; title?: strin
 export function PlayerCard({ t, r, cup, compact = false }: { t: LeagueTeam; r: RotationLine; cup?: { gp: number; pts: number } | null; compact?: boolean }) {
   const s = r.s;
   const read = playerRead(s);
+  const note = usePlayerNote(s.id);
   const role = r.role === "starter" ? `Starter · ${r.min} min`
     : r.role === "reserve" ? `${r.min} min · in for ${r.covers.map(surname).join(", ") || "the starters"}`
     : "Out of the rotation";
@@ -150,6 +152,14 @@ export function PlayerCard({ t, r, cup, compact = false }: { t: LeagueTeam; r: R
           {s.bpm != null && <span title="Box plus-minus">BPM {fmt.signed(s.bpm)}</span>}
         </div>
 
+        {note && !compact && (
+          <div className="mt-2.5 border-l-2 pl-3" style={{ borderLeftColor: t.c1 }}>
+            <p className="text-[0.92rem] leading-snug">{note.note}</p>
+            <p className="label mt-1.5 text-[0.62rem] leading-relaxed text-muted">
+              <span className="text-ink">Brings</span> {note.gives} · <span className="text-ink">Lacks</span> {note.lacks}
+            </p>
+          </div>
+        )}
         {!compact && (
           <div className="mt-2.5 grid grid-cols-3 gap-x-3 gap-y-1.5 sm:grid-cols-6">
             {COMPARE_KEYS.map((k) => {

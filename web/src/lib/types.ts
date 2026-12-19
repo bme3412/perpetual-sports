@@ -43,6 +43,8 @@ export interface LeagueSeason {
   lg3p: number | null;
   games: number | null;
   champion: string | null;
+  /** the team that lost the Finals (team code as that season) */
+  runnerUp: string | null;
 }
 
 export interface Player {
@@ -72,6 +74,21 @@ export interface Player {
   roys: number;
   franchises: string[];
   seasons: number;
+  /** the present-day country of his birthplace (Wikidata; observed) */
+  country: string | null;
+  /**
+   * The countries he could be picked for. Empty for a man born in the United States or holding only its
+   * citizenship; otherwise his birthplace, or his other citizenships if he is not a citizen of it.
+   */
+  nations: string[];
+  /** ids of relatives who also played in the league (Wikidata) */
+  fatherOf: string[];
+  sonOf: string[];
+  brotherOf: string[];
+  /** on the hand-kept list of left-handed shooters (data/reference/lefthanded.csv): false means not listed */
+  left: boolean;
+  /** also played in the ABA: its statistics are not in the universe */
+  aba: boolean;
 }
 
 export interface Stint {
@@ -135,6 +152,9 @@ export interface Stint {
   smoy: boolean;
   roy: boolean;
   ring: boolean;
+  /** the team's record that season */
+  teamW: number | null;
+  teamL: number | null;
   /** season awards of a traded player: the source has no team for them, so no stint is credited */
   splitAwards: string[];
   // estimated

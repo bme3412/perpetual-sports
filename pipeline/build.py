@@ -42,6 +42,8 @@ UNDRAFTED_FROM = 1978        # hardship (1971-75) and supplemental/dispersal dra
                              # before this debut year a missing draft record proves nothing
 SAMPLE_FULL_MP = 2000        # scaled minutes at which an estimate's sample-size confidence factor reaches 1
 ATTEMPT_SHRUNK = {"fg3p_adj", "ftp"}  # already shrunk by attempts in stint_metrics; not shrunk again by minutes
+NATION_OVERRIDE = {"nashst01": ["Canada"]}  # born in Johannesburg, raised in and capped by Canada
+RUNNERS_UP = {2025: "IND", 2026: "SAS"}  # Finals losers the game file does not reach (see champions.csv)
 SEASON_AWARD_FIELDS = ("allStar", "allNba", "allDef", "mvp", "dpoy", "smoy", "roy")
 
 
@@ -108,6 +110,7 @@ def ingest():
 
     league = {}
     season_games = defaultdict(int)
+    team_record = {}  # (season, abbr) -> (wins, losses), observed
     team_pace = {}  # (season, abbr) -> possessions per 48 (source estimate before 1973-74)
     team_rows = []  # observed team-season rows, for the relational export
     for r in rows("Team Summaries"):
@@ -122,6 +125,7 @@ def ingest():
             g = (num(r["w"]) or 0) + (num(r["l"]) or 0)
             season_games[s] = max(season_games[s], int(g))
             team_pace[(s, r["abbreviation"])] = num(r["pace"])
+            team_record[(s, r["abbreviation"])] = (num(r["w"]), num(r["l"]))
             team_rows.append(r)
 
     # (season, pid) -> rows in source order (multi-team row first). BAA seasons (1947-49) are kept for
@@ -171,7 +175,34 @@ def ingest():
         if r["lg"] == "NBA":
             eos[(int(r["season"]), r["player_id"])][r["type"]] = r["number_tm"]
 
-    return dict(franchises=franchises, abbr_to_fr=abbr_to_fr, champions=champions, alignment=alignment,
+    # curated and fetched reference facts (pipeline/facts.py; data/reference/lefthanded.csv)
+    facts = {}
+    if (REF / "player_facts.csv").exists():
+        with open(REF / "player_facts.csv") as fh:
+            facts = {r["player_id"]: r for r in csv.DictReader(fh)}
+    with open(REF / "lefthanded.csv") as fh:
+        left = {r["player_id"] for r in csv.DictReader(line for line in fh if not line.startswith("#"))}
+
+    # the team that lost the Finals: the champion's opponent in its last playoff game (the game file also holds
+    # the ABA, whose playoffs sometimes ended later, and stops in April 2025)
+    runners_up = dict(RUNNERS_UP)
+    games = RAW / "Games.csv"
+    if games.exists():
+        alias = {"NOH": "NOP", "CHA": "CHO"}
+        last = {}
+        with open(games) as fh:
+            for r in csv.DictReader(fh):
+                s = int(r["season"])
+                if r["playoff"] in ("", "0") or s not in champions:
+                    continue
+                pair = [alias.get(r["team1"], r["team1"]) if s >= 2014 else r["team1"],
+                        alias.get(r["team2"], r["team2"]) if s >= 2014 else r["team2"]]
+                if champions[s] in pair and (s not in last or r["date"] >= last[s][0]):
+                    last[s] = (r["date"], pair[1] if pair[0] == champions[s] else pair[0])
+        for s, (_, loser) in last.items():
+            runners_up.setdefault(s, loser)
+
+    return dict(facts=facts, left=left, runners_up=runners_up, team_record=team_record, franchises=franchises, abbr_to_fr=abbr_to_fr, champions=champions, alignment=alignment,
                 team_names=team_names, team_pace=team_pace, team_rows=team_rows,
                 league=league, season_games=season_games, per_game=per_game, totals=totals, adv=adv, p100=p100,
                 shooting=shooting, experience=experience, bios=bios, draft=draft, aba_players=aba_players,
@@ -738,6 +769,9 @@ def main():
                     "dpoy": False, "smoy": False, "roy": False}),
                 "splitAwards": split_awards if traded else [],
                 "ring": ring,
+                # the team's record that season (observed)
+                "teamW": D["team_record"].get((s, team), (None, None))[0],
+                "teamL": D["team_record"].get((s, team), (None, None))[1],
                 # estimated
                 "A": A, "C": C,
                 "tags": style_tags(m, A, pos, ht),
@@ -759,7 +793,25 @@ def main():
             final_status = "inactive"
         else:
             final_status = "active"
+        f = D["facts"].get(pid, {})
+        born_in = f.get("born_country") or None
+        cit = [c for c in (f.get("nations") or "").split("|") if c]
+        abroad = [c for c in cit if c != "United States"]
+        # the countries a man could be picked for: none if he was born in the United States or holds only its
+        # citizenship (a serviceman's son born abroad); his birthplace if he is a citizen of it or of nowhere on
+        # record; otherwise his other citizenships (born in one country, raised in another)
+        if not born_in or born_in == "United States" or (cit and not abroad):
+            nations = []
+        elif born_in in abroad or not abroad:
+            nations = [born_in]
+        else:
+            nations = sorted(abroad)
+        nations = NATION_OVERRIDE.get(pid, nations)
+        kin = lambda k: sorted(x for x in (f.get(k) or "").split("|") if x)
         out_players.append({
+            "country": born_in, "nations": nations,
+            "fatherOf": kin("father_of"), "sonOf": kin("son_of"), "brotherOf": kin("brother_of"),
+            "left": pid in D["left"], "aba": pid in D["aba_players"],
             "id": pid, "name": bio.get("player") or pid, "ht": num(bio.get("ht_in_in")), "wt": num(bio.get("wt")),
             "born": bio.get("birth_date") if bio.get("birth_date") not in ("", "NA") else None,
             "colleges": cols, "pos": bio.get("pos") if bio.get("pos") not in ("", "NA") else None,
@@ -783,7 +835,8 @@ def main():
         lg = D["league"].get(s, {})
         league.append({"season": s, "ts": lg.get("ts"), "pace": lg.get("pace"), "x3par": lg.get("x3par"),
                        "ortg": lg.get("ortg"), "lg3p": round(lg["lg3p"], 4) if lg.get("lg3p") else None,
-                       "games": D["season_games"].get(s), "champion": champions.get(s)})
+                       "games": D["season_games"].get(s), "champion": champions.get(s),
+                       "runnerUp": D["runners_up"].get(s)})
 
     # ---- compact export: column-oriented stints
     stint_cols = [k for k in stints[0].keys() if k not in ("A", "C")]
@@ -793,11 +846,12 @@ def main():
         "meta": {
             "source": "Basketball-Reference.com via sumitrodatta/bball-reference-datasets (CSV mirror)",
             "curated": ["data/reference/champions.csv", "data/reference/franchises.csv",
-                        "data/reference/alignment.csv"],
+                        "data/reference/alignment.csv", "data/reference/lefthanded.csv"],
+            "fetched": "data/reference/player_facts.csv: birthplace, citizenship and relatives from Wikidata (CC0)",
             "careerScope": "NBA and BAA (1946-49); ABA statistics and awards are not included",
             "seasons": [FIRST_SEASON, LAST_COMPLETE_SEASON], "candidateMinMinutes": CANDIDATE_MIN,
             "populationMinMinutes": POP_MIN, "shrinkMinutes": SHRINK_MP,
-            "notIngested": ["nationality/birthplace", "handedness", "injuries", "playoff statistics",
+            "notIngested": ["jersey numbers", "handedness beyond a short curated list", "injuries", "playoff statistics",
                             "Finals MVP", "transactions"],
         },
         "franchises": D["franchises"],

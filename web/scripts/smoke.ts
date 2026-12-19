@@ -181,6 +181,7 @@ console.log(`anchors: BOS starters ${[...starters("franchise-bos")].join(", ")} 
     if (L.rosters.get(t.id)!.length !== t.roster.length) fail(`pool ${t.id}: roster ids missing from the data`);
     if (t.roster.length < MIN_ROSTER) fail(`pool ${t.id}: only ${t.roster.length} players`);
     if (!t.short || !t.name || !/^#[0-9a-f]{6}$/i.test(t.c1)) fail(`pool ${t.id}: bad name or colour`);
+    if (t.kind === "themed" && !t.about) fail(`pool ${t.id}: a themed team with no line on what it is`);
   }
   const kinds: Record<string, number> = {};
   const angles: Record<string, number> = {};

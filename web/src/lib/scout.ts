@@ -354,7 +354,7 @@ function sheetOf(
   const series = `Against an average real NBA team it would win a best-of-seven ${sp > 0.99 ? "more than 99 times in 100" : sp < 0.01 ? "less than once in 100" : `${Math.round(sp * 100)}% of the time`}.`;
   // (sentences are joined from parts: no doubled spaces left between them)
   for (const s of sections) s.body = s.body.replace(/\s+/g, " ").trim();
-  const sheet: Sheet = { subtitle: SUBTITLE[t.kind], glance, takeaways, look, love, headline, lead: x.outlook.slice(0, 2), sections, series };
+  const sheet: Sheet = { subtitle: t.about ?? SUBTITLE[t.kind], glance, takeaways, look, love, headline, lead: x.outlook.slice(0, 2), sections, series };
   // a real team is written up from its season as it happened; what the simulation makes of it comes last
   const rung = order.findIndex((o) => o.id === t.id) + 1;
   return t.real?.rank && t.real.teams ? { ...sheet, ...seasonSheet(base, t, t.real, roster, { rung, n, home, p }) } : sheet;

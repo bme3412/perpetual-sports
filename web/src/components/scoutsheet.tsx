@@ -178,7 +178,7 @@ export function ScoutSheet({ base, t, sc, rung, span, children }: {
                   </div>
                 ))}
               </div>
-              {written && <p className="label mt-5 text-[0.68rem] text-muted">Written by Claude from this season&rsquo;s record · every figure checked against it</p>}
+              {written && <p className="label mt-5 text-[0.68rem] text-muted">{t.kind === "season" ? "Written by Claude from this season\u2019s record · every figure checked against it" : "Written by Claude from each player\u2019s season on record and the simulation\u2019s results · every figure checked against them"}</p>}
             </div>
           </section>
           {children && <div className="mt-6 space-y-4">{children}</div>}

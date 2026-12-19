@@ -12,7 +12,8 @@ import { ATTR_LABEL, decadeOf, heightLabel } from "./types";
 
 type Range = { min?: number; max?: number };
 export type CareerField = "mvps" | "rings" | "allStars" | "allNba" | "allDef" | "dpoys" | "smoys" | "roys" | "franchiseCount" | "seasons";
-export type SeasonStat = "ppg" | "rpg" | "apg" | "spg" | "bpg" | "fg3p" | "fg3a" | "ftp" | "tsp" | "per" | "bpm" | "ws48" | "mpg" | "g" | "usg";
+export type SeasonStat = "ppg" | "rpg" | "apg" | "spg" | "bpg" | "fg3p" | "fg3a" | "ftp" | "tsp" | "per" | "bpm" | "ws48" | "mpg" | "g" | "usg" | "mvpShare";
+export type Kin = "father" | "son" | "brother";
 
 export type CandidateRule =
   | { kind: "franchise"; ids: string[] }
@@ -30,13 +31,31 @@ export type CandidateRule =
   | { kind: "undrafted" }
   | { kind: "college"; any: string[] }
   | { kind: "career"; field: CareerField; min?: number; max?: number }
-  | { kind: "seasonFlag"; flag: "allStar" | "ring" | "mvp" | "dpoy" | "smoy" | "roy" | "allNba" | "allDef" | "rookie" | "final" }
+  | { kind: "seasonFlag"; flag: "allStar" | "ring" | "mvp" | "dpoy" | "smoy" | "roy" | "allNba" | "allDef" | "rookie" | "final" | "traded" | "finalist" }
   | { kind: "stat"; stat: SeasonStat; min?: number; max?: number }
   | { kind: "attr"; attr: AttrKey; min?: number; max?: number }
   | { kind: "tag"; any: string[] }
   /** exactly N of the six core skills ≥ threshold; optionally every other core skill ≤ othersMax */
   | { kind: "eliteSkills"; exactly: number; threshold: number; othersMax?: number }
   | { kind: "hof"; value: boolean }
+  /** born in one of these calendar years */
+  | { kind: "bornYear"; values: number[] }
+  /** family name, suffixes (Jr., III) aside */
+  | { kind: "surname"; any: string[] }
+  /** the share of its games the player's team won that season (0-1) */
+  | { kind: "teamRecord"; min?: number; max?: number }
+  /** a country he could be picked for: see Player.nations */
+  | { kind: "nation"; any: string[]; label?: string }
+  /** any country but the United States */
+  | { kind: "international" }
+  /** has a father, a son or a brother who also played in the league */
+  | { kind: "family"; any: Kin[] }
+  | { kind: "left" }
+  /** also played in the ABA (his NBA seasons are what count here) */
+  | { kind: "aba" }
+  | { kind: "noCollege" }
+  /** a named group of players: an Olympic squad */
+  | { kind: "players"; ids: string[]; label: string }
   | { kind: "not"; rule: CandidateRule }
   | { kind: "anyOf"; rules: CandidateRule[] };
 
@@ -112,6 +131,10 @@ export function matches(rule: CandidateRule, s: Stint, U: Universe): boolean {
           return s.exp === 1;
         case "final":
           return p.finalSeason === s.season;
+        case "traded":
+          return s.traded;
+        case "finalist":
+          return U.league.get(s.season)?.runnerUp === s.team;
         case "allNba":
           return s.allNba != null;
         case "allDef":
@@ -133,12 +156,35 @@ export function matches(rule: CandidateRule, s: Stint, U: Universe): boolean {
     }
     case "hof":
       return p.hof === rule.value;
+    case "bornYear":
+      return p.born != null && rule.values.includes(Number(p.born.slice(0, 4)));
+    case "surname":
+      return rule.any.includes(surname(p.name));
+    case "teamRecord":
+      return s.teamW != null && s.teamL != null && s.teamW + s.teamL > 0 && inRange(s.teamW / (s.teamW + s.teamL), rule);
+    case "nation":
+      return p.nations.some((n) => rule.any.includes(n));
+    case "international":
+      return p.nations.length > 0;
+    case "family":
+      return rule.any.some((k) => (k === "father" ? p.fatherOf : k === "son" ? p.sonOf : p.brotherOf).length > 0);
+    case "left":
+      return p.left;
+    case "aba":
+      return p.aba;
+    case "noCollege":
+      return p.colleges.length === 0;
+    case "players":
+      return rule.ids.includes(s.pid);
     case "not":
       return !matches(rule.rule, s, U);
     case "anyOf":
       return rule.rules.some((r) => matches(r, s, U));
   }
 }
+
+/** "Larry Nance Jr." -> "Nance"; "John Lucas III" -> "Lucas" */
+export const surname = (name: string) => name.split(" ").filter((w) => !/^(Jr\.?|Sr\.?|II|III|IV)$/.test(w)).pop() ?? name;
 
 export const CORE_SKILLS: AttrKey[] = ["sco", "sho", "pla", "reb", "def", "rim"];
 
@@ -176,7 +222,11 @@ const FLAG_TEXT: Record<string, string> = {
   allDef: "All-Defense season",
   rookie: "Rookie season",
   final: "Final career season",
+  traded: "A season in which he was traded",
+  finalist: "Lost the Finals that season",
 };
+const KIN_TEXT: Record<Kin, string> = { father: "a son", son: "a father", brother: "a brother" };
+const pct = (v: number) => `${Math.round(v * 100)}%`;
 
 export function describe(rule: CandidateRule, U?: Universe): string {
   switch (rule.kind) {
@@ -217,7 +267,7 @@ export function describe(rule: CandidateRule, U?: Universe): string {
     case "seasonFlag":
       return FLAG_TEXT[rule.flag];
     case "stat":
-      return `${rule.stat.toUpperCase()} ${rangeText(rule)}`;
+      return rule.stat === "mvpShare" ? `MVP vote share ${rangeText(rule)}` : `${rule.stat.toUpperCase()} ${rangeText(rule)}`;
     case "attr":
       return `${ATTR_LABEL[rule.attr]} ${rangeText(rule)}`;
     case "tag":
@@ -226,6 +276,30 @@ export function describe(rule: CandidateRule, U?: Universe): string {
       return `Exactly ${rule.exactly} elite skill (≥ ${rule.threshold})${rule.othersMax != null ? `, all others ≤ ${rule.othersMax}` : ""}`;
     case "hof":
       return rule.value ? "Hall of Famers" : "Not in the Hall of Fame";
+    case "bornYear":
+      return `Born in ${rule.values.join(" or ")}`;
+    case "surname":
+      return `Named ${rule.any.join(" or ")}`;
+    case "teamRecord":
+      return rule.min != null && rule.max == null
+        ? `His team won at least ${pct(rule.min)} of its games`
+        : rule.max != null && rule.min == null
+          ? `His team won no more than ${pct(rule.max)} of its games`
+          : `His team won ${pct(rule.min ?? 0)}–${pct(rule.max ?? 1)} of its games`;
+    case "nation":
+      return rule.label ?? rule.any.join(" / ");
+    case "international":
+      return "From outside the United States";
+    case "family":
+      return `Has ${rule.any.map((k) => KIN_TEXT[k]).join(" or ")} who played in the league`;
+    case "left":
+      return "Left-handed (a short list of well-known cases)";
+    case "aba":
+      return "Also played in the ABA";
+    case "noCollege":
+      return "No college";
+    case "players":
+      return rule.label;
     case "not":
       return `Not: ${describe(rule.rule, U)}`;
     case "anyOf":
@@ -340,7 +414,7 @@ const strArr = (v: unknown) => Array.isArray(v) && v.every((x) => typeof x === "
 const range = (r: Record<string, unknown>) => optNum(r.min) && optNum(r.max);
 const CAREER_FIELDS = Object.keys(CAREER_TEXT);
 const FLAGS = Object.keys(FLAG_TEXT);
-const STATS: SeasonStat[] = ["ppg", "rpg", "apg", "spg", "bpg", "fg3p", "fg3a", "ftp", "tsp", "per", "bpm", "ws48", "mpg", "g", "usg"];
+const STATS: SeasonStat[] = ["ppg", "rpg", "apg", "spg", "bpg", "fg3p", "fg3a", "ftp", "tsp", "per", "bpm", "ws48", "mpg", "g", "usg", "mvpShare"];
 
 /** Full shape check of a candidate rule from an untrusted source: every field its evaluator reads. */
 export function isCandidateRule(v: unknown, depth = 0): v is CandidateRule {
@@ -360,6 +434,13 @@ export function isCandidateRule(v: unknown, depth = 0): v is CandidateRule {
     case "attr": return Object.hasOwn(ATTR_LABEL, v.attr as string) && range(v);
     case "eliteSkills": return num(v.exactly) && num(v.threshold) && optNum(v.othersMax);
     case "hof": return typeof v.value === "boolean";
+    case "bornYear": return numArr(v.values);
+    case "surname": return strArr(v.any);
+    case "teamRecord": return range(v);
+    case "nation": return strArr(v.any) && (v.label === undefined || typeof v.label === "string");
+    case "international": case "left": case "aba": case "noCollege": return true;
+    case "family": return Array.isArray(v.any) && v.any.every((k) => k === "father" || k === "son" || k === "brother");
+    case "players": return strArr(v.ids) && typeof v.label === "string";
     case "not": return isCandidateRule(v.rule, depth + 1);
     case "anyOf": return Array.isArray(v.rules) && v.rules.every((r) => isCandidateRule(r, depth + 1));
     default: return false;

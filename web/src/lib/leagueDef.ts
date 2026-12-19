@@ -5,14 +5,15 @@
 //   decade     a franchise's best of one decade: the 1980s Celtics (one season per player)
 //   college    a college's NBA alumni: Duke, UCLA, Kentucky
 //   franchise  a current franchise's all-time roster (the original 30)
-//   themed     the challenge library's rosters: Ringless Legends, The Undrafted, The Snipers
+//   themed     the challenge library's rosters: Ringless Legends, The Undrafted, The Snipers; and the what-ifs,
+//              a real team with the player it passed over in the draft (WHAT_IFS)
 //
 // A team needs MIN_ROSTER players to enter. Rosters are starters PG..C, then bench in rotation order.
 
-import { CHALLENGES } from "./challenges";
+import { ABOUT, CHALLENGES } from "./challenges";
 import { generate } from "./optimizer";
 import { RULE_SETS } from "./matchup";
-import type { RuleSet } from "./rules";
+import { describe, describeRoster, surname, type RuleSet } from "./rules";
 import { POSITIONS, decadeOf, type Stint, type Universe } from "./types";
 
 export const LEAGUE_VERSION = 4; // 4: seeded and ordered by simulated strength (lib/power.ts); 3: the Daily Cup over a pool of teams
@@ -55,6 +56,8 @@ export interface LeagueTeam {
   edge?: number;
   /** what a real season team really did: its record, its net rating (points per 100 possessions) and whether it made the playoffs. Observed. */
   real?: RealSeason;
+  /** what a themed team is, in a line: its rules, or the draft it rewrites */
+  about?: string;
   /** a roster built in the Lab: never in pool.json */
   guest?: boolean;
 }
@@ -218,13 +221,33 @@ export function seasonRoster(stints: Stint[]): Stint[] {
   return [...(slots as Stint[]), ...twelve.slice(5)];
 }
 
+/**
+ * The what-ifs: a real team in the season after a draft, with the man it passed over in place of the man it took.
+ * [season, franchise, the player passed over, the player taken]. Checked against the draft record when built.
+ */
+export const WHAT_IFS: [number, string, string, string][] = [
+  [1973, "POR", "mcadobo01", "martila01"], // LaRue Martin first; Bob McAdoo second
+  [1985, "POR", "jordami01", "bowiesa01"], // Sam Bowie second; Michael Jordan third
+  [1999, "LAC", "cartevi01", "olowomi01"], // Michael Olowokandi first; Vince Carter fifth
+  [2002, "WAS", "gasolpa01", "brownkw01"], // Kwame Brown first; Pau Gasol third
+  [2004, "DET", "wadedw01", "milicda01"], // Darko Miličić second; Dwyane Wade fifth. The Pistons won the title anyway
+  [2007, "CHO", "roybr01", "morriad01"], // Adam Morrison third; Brandon Roy sixth
+  [2008, "POR", "duranke01", "odengr01"], // Greg Oden first; Kevin Durant second
+  [2010, "MEM", "hardeja01", "thabeha01"], // Hasheem Thabeet second; James Harden third
+  [2010, "MIN", "curryst01", "flynnjo01"], // Jonny Flynn sixth; Stephen Curry seventh
+  [2014, "CLE", "antetgi01", "bennean01"], // Anthony Bennett first; Giannis Antetokounmpo fifteenth
+  [2018, "PHI", "tatumja01", "fultzma01"], // Markelle Fultz first; Jayson Tatum third
+  [2019, "SAC", "doncilu01", "baglema01"], // Marvin Bagley second; Luka Dončić third
+];
+const ORDINAL = ["", "first", "second", "third", "fourth", "fifth", "sixth", "seventh", "eighth", "ninth", "tenth", "eleventh", "twelfth", "thirteenth", "fourteenth", "fifteenth"];
+
 const OPEN: RuleSet = { candidate: [], roster: [{ kind: "uniquePlayer" }], prefer: [] };
 
 export function buildLeagueDef(U: Universe, dataVersion: string): LeagueDef {
   const teams: LeagueTeam[] = [];
-  const make = (id: string, kind: TeamKind, name: string, short: string, colors: [string, string], roster: Stint[], fr?: string) => {
+  const make = (id: string, kind: TeamKind, name: string, short: string, colors: [string, string], roster: Stint[], fr?: string, about?: string) => {
     if (roster.length < MIN_ROSTER) return;
-    teams.push({ id, kind, name, short, c1: colors[0], c2: colors[1], homeEra: homeEraOf(roster), rating: rate(roster), roster: roster.map((s) => s.id), ...(fr ? { fr } : {}) });
+    teams.push({ id, kind, name, short, c1: colors[0], c2: colors[1], homeEra: homeEraOf(roster), rating: rate(roster), roster: roster.map((s) => s.id), ...(fr ? { fr } : {}), ...(about ? { about } : {}) });
   };
   const built = (rules: RuleSet) => generate({ rules, objective: "greatness", size: LEAGUE_ROSTER_SIZE }, U).roster;
   const frColors = (fr: string): [string, string] => {
@@ -274,8 +297,27 @@ export function buildLeagueDef(U: Universe, dataVersion: string): LeagueDef {
     make(`C:${college}`, "college", `${college} alumni`, `${college} alumni`, hashColor(`C:${college}`), built({ ...OPEN, candidate: [{ kind: "college", any: [college] }] }));
 
   // themed: the challenge library (its franchise challenges are the franchise teams above)
-  for (const c of CHALLENGES.filter((x) => x.status === "ready" && x.category !== "Franchise history"))
-    make(`T:${c.id}`, "themed", c.title, c.title.replace(/^The /, ""), hashColor(`T:${c.id}`), generate({ rules: c.rules, objective: c.objective, size: LEAGUE_ROSTER_SIZE }, U).roster);
+  for (const c of CHALLENGES.filter((x) => x.status === "ready" && x.category !== "Franchise history")) {
+    const about = ABOUT[c.id] ?? [...c.rules.candidate.map((r) => describe(r, U)), ...c.rules.roster.filter((r) => r.kind !== "uniquePlayer").map((r) => describeRoster(r, U))].join(" · ");
+    make(`T:${c.id}`, "themed", c.title, c.title.replace(/^The /, ""), hashColor(`T:${c.id}`), generate({ rules: c.rules, objective: c.objective, size: LEAGUE_ROSTER_SIZE }, U).roster, undefined, about || undefined);
+  }
+
+  // the what-ifs: the real rotation, without the man the team drafted and with the man it passed over as he was that season
+  for (const [season, fr, inId, outId] of WHAT_IFS) {
+    const got = U.players.get(inId), took = U.players.get(outId);
+    const abbrs = U.franchiseById.get(fr)?.abbrs ?? [];
+    if (!got?.draft || !took?.draft || got.draft.year !== season - 1 || took.draft.year !== season - 1 || !abbrs.includes(took.draft.team) || !(took.draft.pick! < got.draft.pick!))
+      throw new Error(`what-if ${season} ${fr}: the draft record does not bear it out`);
+    const his = (U.stintsByPlayer.get(inId) ?? []).filter((s) => s.season === season).sort((a, b) => (b.mpg ?? 0) * (b.g ?? 0) - (a.mpg ?? 0) * (a.g ?? 0))[0];
+    const club = (bySeason.get(`${season}:${fr}`) ?? []).filter((s) => s.pid !== outId && s.pid !== inId);
+    if (!his || club.length + 1 < MIN_ROSTER) throw new Error(`what-if ${season} ${fr}: no such season to rewrite`);
+    const teamName = club[0].teamName;
+    const roster = seasonRoster([...club, his]);
+    if (!roster.includes(his)) throw new Error(`what-if ${season} ${fr}: ${got.name} does not make the rotation`);
+    const years = `${season - 1}–${String(season).slice(2)}`;
+    make(`W:${season}:${fr}:${inId}`, "themed", `${years} ${teamName} with ${got.name}`, `’${String(season).slice(2)} ${nick(teamName)} with ${surname(got.name)}`, frColors(fr), roster, fr,
+      `What if: the ${years} ${nick(teamName)} had they drafted ${got.name}, the ${ORDINAL[got.draft.pick!] ?? `${got.draft.pick}th`} pick of ${season - 1}, and not ${took.name}, the ${ORDINAL[took.draft.pick!]}. He plays as he did as a rookie`);
+  }
 
   // two teams must not answer to one short name (Charlotte's and New Orleans's 2000s Hornets): both take their full names
   const shorts = new Map<string, number>();

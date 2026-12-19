@@ -4,7 +4,7 @@ This app builds, compares and stress-tests fantasy rosters made of **player-seas
 
 ```
 pipeline/       Python: fetch raw CSVs → normalize → derive attributes → export
-data/reference/ curated tables (franchise lineage, champions), committed
+data/reference/ curated tables (franchise lineage, champions, left-handers) and player_facts.csv (birthplace, citizenship and relatives, from Wikidata), committed
 data/raw/       downloaded source CSVs (git-ignored; run pipeline/fetch.py)
 db/schema.sql   normalized PostgreSQL schema; db/load.sh loads data/export/ into it
 web/            Next.js app: Home · The Ladder · The Cup · Roster Lab (and /challenge) · Methodology · /credits
@@ -21,6 +21,7 @@ docs/design-concepts/  three visual concepts (open the .html files)
 
 ```bash
 python3 pipeline/fetch.py      # download source CSVs (~45 MB)
+python3 pipeline/facts.py      # optional: refresh data/reference/player_facts.csv from Wikidata (the file is committed)
 python3 pipeline/build.py      # → web/public/data/universe.json + data/export/*.csv
 python3 pipeline/faces.py      # optional: player portraits from Wikimedia Commons → web/public/faces/ + data/faces.json (several hours, paced to Wikimedia's limits; macOS)
 cd web && npm install && npm run dev
@@ -55,8 +56,8 @@ Low-confidence estimates are drawn hatched.
 
 Home is a channel: one court with a game always on it, and a three-cell strip under it (today, the bracket, your team). Every 24 hours is a new knockout cup of up to 128 teams, its games played back to back, with a champion crowned as the day ends (9 pm Eastern; the anchor is 02:00 UTC, so 10 pm in summer).
 
-- **The pool:** `scripts/export-league.ts` builds about 750 teams into `public/data/pool.json`: 400 real single-season teams (the '96 Bulls with that year's roster), every franchise's best of each decade, 94 colleges' NBA alumni, the 30 all-time franchise rosters and the themed challenge rosters.
-- **Themes:** each day draws its field from one kind: Great Seasons, Franchise Decades, College Alumni, repeating, with an Open Cup every seventh day for the week's six champions, the all-time franchises and the themed rosters. A field smaller than 128 gives its top seeds byes. The same theme draws a different field each time.
+- **The pool:** `scripts/export-league.ts` builds about 810 teams into `public/data/pool.json`: 400 real single-season teams (the '96 Bulls with that year's roster), every franchise's best of each decade, 94 colleges' NBA alumni, the 30 all-time franchise rosters, and about 95 themed rosters: the challenge library (draft classes, national and Olympic teams, namesakes, families) and the what-ifs, a real team with the player it passed over in the draft.
+- **Themes:** each day draws its field from one kind: Great Seasons, Franchise Decades, College Alumni, repeating, with an Open Cup every seventh day for the week's six champions, the all-time franchises and the themed rosters (a different draw of them each week once there are more than fit). A field smaller than 128 gives its top seeds byes. The same theme draws a different field each time.
 - **Always a game on:** the day's games are spread evenly over 24 hours. Each is live for 72% of its slot (about 8 minutes on a 127-game day). In the break the court shows the game that just ended as a reel of up to five clips (`highlights()` in `pace.ts`, about half a minute), then the next two fives at their ends with the countdown and a pick.
 - **Watching is the players:** the picture of a game is the court, with the ten players on it as faces, beside "the call": a running account of the plays, newest first, each line with the face of the man in it and a second line when there is something to say (a run, a lead change, a scorer passing a round number against his real season average; `lib/call.ts`). The court sits in an arena: dark with the lamps on while a game is played, house lights up between games, and in the last seconds before a tip-off the two starting fives are called onto the floor one by one. On Home the live game has a strip above it (what the winner gets, the chance of winning as a number, your pick) and its box score so far in a bar underneath. The score is a bug above; a replay has the score-margin line underneath as its transport. A player on a run of makes has fire behind his face, higher the longer the run; substitutions are called as they happen; and the box score so far is open under any game in motion.
 - **The court is context:** `choreo.ts` works out where the ten players and the ball are at any instant from the play log. It is illustration (the engine does not know where anyone stood) and a pure function of the playback position, so seeking, pausing and joining a live game need no special case. `pace.ts` slows the clock when a game is close and late and holds a beat before a shot that could decide it.

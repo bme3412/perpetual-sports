@@ -165,6 +165,17 @@ const U = hydrate(JSON.parse(text));
 const FACTS_ONLY = process.argv.includes("--facts");
 const def: LeagueDef = FACTS_ONLY ? JSON.parse(readFileSync(new URL("../public/data/pool.json", import.meta.url), "utf8")) : buildLeagueDef(U, fingerprint(text));
 if (FACTS_ONLY && def.dataVersion !== fingerprint(text)) throw new Error("pool.json was built from different data: run the full export");
+if (FACTS_ONLY) {
+  // names and the line on what a team is are words, not measurements: take them from the definitions as they stand
+  const fresh = new Map(buildLeagueDef(U, def.dataVersion).teams.map((t) => [t.id, t]));
+  for (const t of def.teams) {
+    const f = fresh.get(t.id);
+    if (!f || f.roster.join() !== t.roster.join()) throw new Error(`${t.id} is no longer the team in pool.json: run the full export`);
+    t.name = f.name; t.short = f.short;
+    if (f.about) t.about = f.about; else delete t.about;
+  }
+  if (fresh.size !== def.teams.length) throw new Error("the pool has gained or lost teams: run the full export");
+}
 // Anchor the real season teams to their real net rating (src/lib/anchor.ts). The ratings come from the pipeline's
 // team export, written by the same build.py run as universe.json.
 {

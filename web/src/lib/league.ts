@@ -202,7 +202,11 @@ function fieldFor(L: League, day: number): string[] {
   const field = new Set<string>();
   const week = Array.from({ length: 6 }, (_, i) => day - 6 + i).filter((d) => d >= 0).map((d) => cup(L, d));
   for (const T of week) field.add(T.champion);
-  for (const t of pool) if (t.kind === "franchise" || t.kind === "themed") field.add(t.id);
+  for (const t of pool) if (t.kind === "franchise") field.add(t.id);
+  // every themed roster, while they fit; once there are more than the bracket holds, a different draw each week
+  const themed = pool.filter((t) => t.kind === "themed").map((t) => t.id).sort();
+  const room = SLOTS - field.size;
+  for (const id of themed.length > room ? order(themed, 6.5).slice(0, room) : themed) field.add(id);
   // then the week's finalists, semifinalists, and so on down, until the bracket is full
   for (let round = ROUNDS - 1; round >= 0 && field.size < SLOTS; round--)
     for (const T of week) for (const g of T.rounds[round]) if (g && field.size < SLOTS) field.add(g.loser);

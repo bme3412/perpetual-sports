@@ -1,9 +1,14 @@
-// Writes the scouting reports on real teams in prose, once, with Claude, into public/data/reports.json.
+// Writes the scouting reports on teams in prose, once, with Claude, into public/data/reports.json.
 //
-//   npx tsx scripts/write-reports.ts --sample 20        a spread of teams, to judge the voice
-//   npx tsx scripts/write-reports.ts --ids S:1996:CHI   named teams
+//   npx tsx scripts/write-reports.ts --sample 20        a spread of real teams, to judge the voice
+//   npx tsx scripts/write-reports.ts --ids S:1996:CHI   named teams, of any kind
 //   npx tsx scripts/write-reports.ts --all              every real team that has no report yet
+//   npx tsx scripts/write-reports.ts --built            every other team (themed, decade, college, all-time) whose
+//                                                       players all have notes (scripts/write-notes.ts)
 //   add --redo to write again over reports that exist
+//
+// A team that never played has no season to report: its report is written from the scouting notes on its twelve
+// player-seasons, the theme it was built to, and what the site's simulation measured of it.
 //
 // Each team's facts (its record, ratings and league ranks, its games and playoff series, its players' numbers
 // and honours: all Observed, already in pool.json and universe.json) are set out as a brief, and the model writes
@@ -21,7 +26,10 @@ import { makeLeague, type League } from "../src/lib/league";
 import type { LeagueDef, LeagueTeam } from "../src/lib/leagueDef";
 import type { Reports, WrittenReport } from "../src/lib/reports";
 import { scoutTeam } from "../src/lib/scout";
+import type { Notes } from "../src/lib/notes";
+import { RULE_SETS } from "../src/lib/matchup";
 import type { Stint } from "../src/lib/types";
+import { honours } from "./write-notes";
 
 const MODEL = "claude-opus-5-5";
 const OUT = new URL("../public/data/reports.json", import.meta.url);
@@ -32,7 +40,13 @@ const U = hydrate(JSON.parse(readFileSync(new URL("../public/data/universe.json"
 const def: LeagueDef = JSON.parse(readFileSync(new URL("../public/data/pool.json", import.meta.url), "utf8"));
 const L: League = makeLeague(def, U);
 const order = ladderOrder(L);
+const eraName = (id: string) => RULE_SETS.find((r) => r.id === id)?.label ?? id;
 const real = order.filter((t) => t.real?.rank && t.real.teams);
+const NOTES_FILE = new URL("../public/data/notes.json", import.meta.url);
+const notesFile: Notes | null = existsSync(NOTES_FILE) ? JSON.parse(readFileSync(NOTES_FILE, "utf8")) : null;
+const notes = notesFile && notesFile.dataVersion === def.dataVersion ? notesFile.notes : {};
+/** Teams that never played together, whose every player has a note to write from. */
+const built = order.filter((t) => t.kind !== "season" && t.roster.every((id) => notes[id]));
 
 // ---------------------------------------------------------------- the brief
 const ord = (n: number) => { const s = ["th", "st", "nd", "rd"], v = n % 100; return n + (s[(v - 20) % 10] || s[v] || s[0]); };
@@ -103,6 +117,52 @@ function brief(t: LeagueTeam): string {
   return lines.join("\n");
 }
 
+/** The pictures on the page, so their captions can be written. `real`: the starting five is one the record shows. */
+function pictures(t: LeagueTeam, roster: Stint[], isReal: boolean): string[] {
+  const sh = scoutTeam(L, order, t.id).sheet;
+  const out = roster.slice(0, 5).filter((s) => !sh.love.five.includes(s));
+  return [
+    `Diagram on the page ("${sh.lookTitle ?? "Likely offensive look"}"): the ball starts with ${sh.look.names[sh.look.from]}, with arrows to ${sh.look.to.map((i) => sh.look.names[i]).join(" and ")}.`,
+    `Lineup panel on the page ("${sh.love.same ? "The five to finish with" : "The lineup we'd love to see"}"): ${sh.love.five.map((s) => s.player.name).join(", ")}` +
+      (sh.love.same ? ". This is the starting five." : `. It is the site's pick of this roster's best five by its ratings${isReal ? ", not a lineup the record shows" : ""}: ${sh.love.five.filter((s) => !roster.slice(0, 5).includes(s)).map((s) => s.player.name).join(" and ")} in for ${out.map((s) => s.player.name).join(" and ")}.`),
+  ];
+}
+
+/** The brief on a team that never played: its theme, what the simulation measured, and its players' seasons and notes. */
+function builtBrief(t: LeagueTeam): string {
+  const roster = t.roster.map((id) => U.stintById.get(id)).filter((s): s is Stint => !!s);
+  const rung = order.indexOf(t) + 1;
+  const lines: string[] = [];
+  const kind = t.id.startsWith("W:") ? "a what-if: a real team with one player changed" : t.kind === "themed" ? "a themed roster: the best twelve player-seasons that fit a rule, one season a player"
+    : t.kind === "decade" ? "a franchise's best player-seasons of one decade, one season a player" : t.kind === "college" ? "one college's NBA alumni, each in his best season"
+    : "a franchise's best player-seasons of all time, one season a player";
+  lines.push(`Team: ${t.name}`);
+  lines.push(`What it is: ${kind}. These twelve never played together${t.id.startsWith("W:") ? " as listed" : ""}.`);
+  if (t.about) lines.push(`The rule it was built to: ${t.about}`);
+  lines.push("What the site's simulation measured of this roster (simulated, not history):");
+  lines.push(`  Ladder: No. ${rung} of ${order.length} teams of every kind`);
+  if (t.power != null) lines.push(`  Strength: ${t.power >= 0 ? "+" : "−"}${Math.abs(t.power).toFixed(1)} points a game against an average real NBA team`);
+  const sim = t.sim;
+  if (sim) {
+    lines.push(`  Won ${(sim.win * 100).toFixed(1)}% of its games against the rest of the pool; scored ${sim.pf.toFixed(1)} and allowed ${sim.pa.toFixed(1)} a game`);
+    lines.push(`  Offence: ${sim.off >= 0 ? "+" : "−"}${Math.abs(sim.off).toFixed(1)} points per 100 possessions against the pool's average; defence: ${sim.def >= 0 ? "+" : "−"}${Math.abs(sim.def).toFixed(1)} allowed per 100 against the average (below zero is better)`);
+    lines.push(`  ${(sim.tpr * 100).toFixed(1)}% of its shots were threes; ${(sim.ast * 100).toFixed(1)}% of its baskets were assisted`);
+    lines.push(`  Home court: ${eraName(t.homeEra).toLowerCase()} rules${sim.home != null ? `, worth ${sim.home >= 0 ? "+" : "−"}${Math.abs(sim.home).toFixed(1)} points a game to it against playing under an opponent's` : ""}`);
+  }
+  lines.push("Players, the starting five first (PG, SG, SF, PF, C), then the bench in order. Each is one real season: per-game numbers and honours from the record, then the site's scouting note on that season.");
+  roster.forEach((s, i) => {
+    const hon = honours(s);
+    const num = [[s.mpg, "minutes"], [s.ppg, "points"], [s.rpg, "rebounds"], [s.apg, "assists"], [s.spg, "steals"], [s.bpg, "blocks"]] as const;
+    const shoot = [s.fgp != null ? `${pct(s.fgp)} from the field` : "", s.fg3p != null && (s.fg3a ?? 0) >= 1 ? `${pct(s.fg3p)} on ${one(s.fg3a)} threes` : "", s.ftp != null ? `${pct(s.ftp)} at the line` : ""].filter(Boolean);
+    const n = notes[s.id];
+    lines.push(`  ${i < 5 ? "starter" : "bench"} · ${s.player.name}, ${s.season - 1}–${String(s.season).slice(2)} ${s.teamName}${s.pos ? ` (${s.pos})` : ""}${s.age != null ? `, age ${s.age}` : ""}: ` +
+      num.filter(([v]) => v != null).map(([v, k]) => `${one(v)} ${k}`).join(", ") + (shoot.length ? `; ${shoot.join(", ")}` : "") + (hon.length ? `; ${hon.join(", ")}` : ""));
+    lines.push(`      note: ${n.note} Brings: ${n.gives}. Lacks: ${n.lacks}.`);
+  });
+  lines.push(...pictures(t, roster, false));
+  return lines.join("\n");
+}
+
 // ---------------------------------------------------------------- the writing
 const SYSTEM = `You are writing for Perpetual Sports, a site that stages an endless cup between basketball teams from every era. Each real NBA team in it has a one-page scouting report, laid out like a magazine sheet, and you are writing the words of that report from the team's season as it actually happened.
 
@@ -135,6 +195,44 @@ The page also has side panels, read at a glance by someone who may not read the 
 
 Plain prose in every field: no lists, no headings, no markdown.`;
 
+const SYSTEM_BUILT = `You are writing for Perpetual Sports, a site that stages an endless cup between basketball teams from every era. Besides real teams, it fields teams that never existed: rosters of twelve single player-seasons gathered by a rule (every left-hander, a country's best, the players a draft passed over), each man as he was in one real year. Each has a one-page scouting report, laid out like a magazine sheet, and you are writing the words of that report.
+
+The reader is a basketball fan. They should come away knowing what this team is and why it is interesting, who it is built around, how these particular seasons would fit together on one floor, where the roster is strong and where the rule that made it leaves it short. Write as a scout assessing a roster: specific, confident, no hype and no clichés. British spelling (offence, defence, centre).
+
+You will be given a brief: the rule the team was built to, what the site's simulation measured of it, and the twelve player-seasons, each with its real numbers and a scouting note on that season. The brief is your only source:
+- Use only what the brief states. Do not add games, injuries, trades, coaches, nicknames, quotes or history from your own memory, even where you are sure of them. You know each player only as the season in the brief.
+- Copy every number exactly as the brief gives it, in digits. Do not round, add, subtract, average or work out new figures, and do not turn a number into words. Leave numbers out freely.
+- Keep three kinds of statement apart. What a player did in his season is history: past tense. How the twelve would play together is your judgement: say "would", and ground it in the notes (two men who both needed the ball; no one who shot threes; one rim protector and no cover for him). What the simulation measured is the simulation's: say so ("in the site's simulation", "on the ladder").
+- The fit between the seasons is the point of the report. Look for what a list of names hides: overlap, a missing skill, an era's habits, age, who gives way to whom.
+- Seasons come from different years, so a player's age and club are those of his own season. Do not write as though the twelve shared a season, unless the brief says it is a what-if on a real team.
+
+What to write:
+- headline: one line, at most 12 words, that a reader would remember the team by.
+- lead: two short paragraphs, about 35 to 55 words each. The first says what the team is and what gathers it; the second names who it is built around.
+- scored: how they would score, 50 to 80 words.
+- defended: how they would defend, 50 to 80 words.
+- fit: how the pieces fit, or fail to, 50 to 80 words.
+- rotation: the starters and the bench, and who does what, 50 to 80 words.
+- weakness: where they could be had, 30 to 60 words.
+- verdict: one sentence, at most 25 words, that sums the team up.
+
+The page also has side panels, read at a glance by someone who may not read the report. They should not repeat the report's sentences; each is a compressed, standalone read.
+- glance: exactly three items, in this order: the offence, the defence, and the one trait that most marks this team out. Each has a title of 2 to 4 words that characterises it and a sub of at most 14 words carrying a figure from the brief that backs it.
+- strength: the team's greatest strength, 15 to 30 words.
+- question: the biggest question about this roster, put as a question and then answered from the brief, 15 to 30 words.
+- risk: the primary risk in backing this team, 15 to 30 words. A different point from the question.
+- look: a caption for the diagram described in the brief, 15 to 30 words: who the offence would run through and where the ball would go, with their numbers.
+- love: a caption for the lineup panel described in the brief, 20 to 40 words: what that five offers, from those players' numbers and notes.
+
+Plain prose in every field: no lists, no headings, no markdown.`;
+
+const BuiltReport = z.object({
+  headline: z.string(), lead: z.array(z.string()), scored: z.string(), defended: z.string(), fit: z.string(),
+  rotation: z.string(), weakness: z.string(), verdict: z.string(),
+  glance: z.array(z.object({ title: z.string(), sub: z.string() })),
+  strength: z.string(), question: z.string(), risk: z.string(), look: z.string(), love: z.string(),
+});
+
 const Report = z.object({
   headline: z.string(), lead: z.array(z.string()), scored: z.string(), defended: z.string(), season: z.string(),
   playoffs: z.string(), rotation: z.string(), weakness: z.string(), verdict: z.string(),
@@ -151,11 +249,13 @@ function numbers(text: string): Set<string> {
 /** What is wrong with a report, if anything: numbers the brief does not have, or a broken shape. */
 function faults(rep: z.infer<typeof Report>, facts: string): string[] {
   const have = numbers(facts);
-  const text = [rep.headline, ...rep.lead, rep.scored, rep.defended, rep.season, rep.playoffs, rep.rotation, rep.weakness, rep.verdict,
+  // an ordinal on the ladder or in a list ("1st", "2nd") is the brief's number too
+  const text = [rep.headline, ...rep.lead, rep.scored, rep.defended, rep.season, rep.playoffs, (rep as { fit?: string }).fit ?? "", rep.rotation, rep.weakness, rep.verdict,
     ...rep.glance.flatMap((g) => [g.title, g.sub]), rep.strength, rep.question, rep.risk, rep.look, rep.love].join(" ");
   const bad = [...numbers(text)].filter((n) => !have.has(n));
   const out = bad.length ? [`numbers not in the brief: ${bad.join(", ")}`] : [];
   if (rep.lead.length < 1 || rep.lead.length > 3) out.push("the lead is not two paragraphs");
+  if ((rep as { fit?: string }).fit === "") out.push("an empty field");
   if (!rep.headline || !rep.scored || !rep.defended || !rep.rotation || !rep.weakness || !rep.verdict || !rep.strength || !rep.question || !rep.risk || !rep.look || !rep.love) out.push("an empty field");
   if (rep.glance.length !== 3 || rep.glance.some((g) => !g.title.trim() || !g.sub.trim())) out.push("glance is not three items with a title and a sub");
   if (/[*#_]|\n/.test(text)) out.push("markdown or a line break");
@@ -166,29 +266,36 @@ const client = new Anthropic();
 let tokensIn = 0, tokensOut = 0;
 
 async function write(t: LeagueTeam): Promise<{ report: WrittenReport | null; why: string[] }> {
-  const facts = brief(t);
+  const isBuilt = t.kind !== "season";
+  const facts = isBuilt ? builtBrief(t) : brief(t);
   let why: string[] = [];
   for (let attempt = 0; attempt < 2; attempt++) {
     const response = await client.messages.parse({
       model: MODEL,
       max_tokens: 16000,
       thinking: { type: "adaptive" },
-      output_config: { effort: "medium", format: zodOutputFormat(Report) },
-      system: [{ type: "text", text: SYSTEM, cache_control: { type: "ephemeral" } }],
+      output_config: { effort: "medium", format: zodOutputFormat(isBuilt ? BuiltReport : Report) },
+      system: [{ type: "text", text: isBuilt ? SYSTEM_BUILT : SYSTEM, cache_control: { type: "ephemeral" } }],
       messages: [{ role: "user", content: `The brief:\n\n${facts}` + (why.length ? `\n\nA first draft was rejected: ${why.join("; ")}. Every number must be copied from the brief exactly.` : "") }],
     });
     tokensIn += response.usage.input_tokens + (response.usage.cache_read_input_tokens ?? 0) + (response.usage.cache_creation_input_tokens ?? 0);
     tokensOut += response.usage.output_tokens;
     if (response.stop_reason === "refusal") return { report: null, why: ["the model declined"] };
-    const rep = response.parsed_output;
+    const got = response.parsed_output as (Partial<z.infer<typeof Report>> & z.infer<typeof BuiltReport>) | null;
+    // one shape for both kinds: a built team has no season or playoffs, a real one no section on fit
+    const rep = got && { season: "", playoffs: "", ...got, fit: isBuilt ? got.fit : undefined } as z.infer<typeof Report> & { fit?: string };
     if (!rep) { why = [`no report came back (${response.stop_reason})`]; continue; }
     why = faults(rep, facts);
     if (!why.length) {
-      const sections = [
+      const sections = (isBuilt ? [
+        { title: "How they would score", body: rep.scored }, { title: "How they would defend", body: rep.defended },
+        { title: "How the pieces fit", body: rep.fit ?? "" },
+        { title: "The rotation", body: rep.rotation }, { title: "Where they could be had", body: rep.weakness },
+      ] : [
         { title: "How they scored", body: rep.scored }, { title: "How they defended", body: rep.defended },
         { title: "The season, game by game", body: rep.season }, { title: "The playoffs", body: rep.playoffs },
         { title: "The rotation", body: rep.rotation }, { title: "Where they could be had", body: rep.weakness },
-      ].filter((s) => s.body.trim());
+      ]).filter((s) => s.body.trim());
       return { report: { headline: rep.headline.trim(), lead: rep.lead.map((x) => x.trim()), sections, verdict: rep.verdict.trim(),
         glance: rep.glance.map((g) => ({ title: g.title.trim(), sub: g.sub.trim() })), takeaways: { strength: rep.strength.trim(), question: rep.question.trim(), risk: rep.risk.trim() },
         look: rep.look.trim(), love: rep.love.trim() }, why: [] };
@@ -203,7 +310,11 @@ async function main() {
   file.model = MODEL;
   const redo = args.includes("--redo");
   let todo: LeagueTeam[];
-  if (flag("--ids")) todo = flag("--ids")!.split(",").map((id) => real.find((t) => t.id === id)).filter((t): t is LeagueTeam => !!t);
+  if (flag("--ids")) {
+    todo = flag("--ids")!.split(",").map((id) => real.find((t) => t.id === id) ?? built.find((t) => t.id === id)).filter((t): t is LeagueTeam => !!t);
+    const missing = flag("--ids")!.split(",").filter((id) => !todo.some((t) => t.id === id));
+    if (missing.length) console.log(`skipped (not a real team with a record, and not a built team whose players all have notes): ${missing.join(", ")}`);
+  } else if (args.includes("--built")) todo = built;
   else if (flag("--sample")) {
     // a spread: the teams anyone would look up first, then evenly through the seasons
     const n = Number(flag("--sample")) || 20;
@@ -213,7 +324,7 @@ async function main() {
   } else if (args.includes("--all")) todo = real;
   else { console.log("say which teams: --sample N, --ids a,b or --all"); return; }
   if (!redo) todo = todo.filter((t) => !file.reports[t.id]);
-  if (args.includes("--brief")) { for (const t of todo) console.log(`\n--- ${t.id}\n${brief(t)}`); return; }
+  if (args.includes("--brief")) { for (const t of todo) console.log(`\n--- ${t.id}\n${t.kind === "season" ? brief(t) : builtBrief(t)}`); return; }
   console.log(`writing ${todo.length} reports with ${MODEL}`);
   const failed: string[] = [];
   let next = 0;
