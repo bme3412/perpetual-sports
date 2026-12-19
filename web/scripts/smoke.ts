@@ -9,7 +9,7 @@
 //      box scores (points and plus-minus add up), recaps and game stories (no broken text), team scouting reports
 //   8. share links
 //   9. the Ladder: settling is deterministic and idempotent, rungs stay in range, the allowance holds, climb report
-import { readFileSync } from "node:fs";
+import { existsSync, readFileSync } from "node:fs";
 import { hydrate } from "../src/lib/data";
 import { CHALLENGES, challengeById, compose } from "../src/lib/challenges";
 import { generate, rosterCompliance, explain, type GenerateInput } from "../src/lib/optimizer";
@@ -180,8 +180,19 @@ console.log(`anchors: BOS starters ${[...starters("franchise-bos")].join(", ")} 
   for (const t of def.teams) {
     if (L.rosters.get(t.id)!.length !== t.roster.length) fail(`pool ${t.id}: roster ids missing from the data`);
     if (t.roster.length < MIN_ROSTER) fail(`pool ${t.id}: only ${t.roster.length} players`);
-    if (!t.short || !t.name || !/^#[0-9a-f]{6}$/i.test(t.c1)) fail(`pool ${t.id}: bad name or colour`);
+    if (!t.short || !t.name || !/^#[0-9a-f]{6}$/i.test(t.c1)) fail(`pool ${t.id}: bad name or color`);
     if (t.kind === "themed" && !t.about) fail(`pool ${t.id}: a themed team with no line on what it is`);
+  }
+  // artwork: every entry is a team in the pool, and every picture it names is on disk
+  {
+    const artFile = new URL("../public/data/art.json", import.meta.url);
+    if (existsSync(artFile)) {
+      const art = JSON.parse(readFileSync(artFile, "utf8")) as { teams: Record<string, { hero?: string; closing?: string }> };
+      for (const [id, a] of Object.entries(art.teams)) {
+        if (!L.teamById.get(id)?.real) fail(`art.json ${id}: not a real team in the pool`);
+        for (const p of [a.hero, a.closing]) if (p && !existsSync(new URL(`../public${p}`, import.meta.url))) fail(`art.json ${id}: ${p} is missing`);
+      }
+    }
   }
   const kinds: Record<string, number> = {};
   const angles: Record<string, number> = {};
@@ -208,18 +219,8 @@ console.log(`anchors: BOS starters ${[...starters("franchise-bos")].join(", ")} 
     if (losers.size !== n - 1 || losers.has(T.champion)) fail(`${tag}: ${losers.size} eliminated teams, champion ${T.champion}`);
     if (T.games[0].tip !== T.start || T.games[T.games.length - 1].end > T.start + DAY_MS || T.games[T.games.length - 1].round !== ROUNDS - 1) fail(`${tag}: the day does not open with a tip-off and close with the final`);
     T.games.forEach((g, i) => {
-      // a tie is a series: the game shown is its last, hosted by whoever had that game, and its winner took four
-      const se = g.series;
-      if (!se) fail(`${g.id}: a cup game with no series`);
-      else {
-        const [hw, lw] = se.wins, n = se.games.length;
-        if (Math.max(hw, lw) !== 4 || hw + lw !== n || n < 4 || n > 7) fail(`${g.id}: a series of ${n} games ended ${hw}-${lw}`);
-        if (T.seedOf.get(se.hi)! >= T.seedOf.get(se.lo)!) fail(`${g.id}: the series has its seeds the wrong way round`);
-        if (g.winner !== (hw > lw ? se.hi : se.lo)) fail(`${g.id}: the game shown was not won by the series winner`);
-        const lastGame = se.games[n - 1];
-        if (lastGame.home !== g.home || lastGame.homeScore !== g.homeScore || lastGame.awayScore !== g.awayScore) fail(`${g.id}: the game shown is not the last of its series`);
-        if (g.home !== ([0, 0, 1, 1, 0, 1, 0][n - 1] === 0 ? se.hi : se.lo)) fail(`${g.id}: game ${n} is on the wrong court`);
-      }
+      // a tie is one game on the higher seed's court
+      if (g.homeSeed >= g.awaySeed) fail(`${g.id}: the lower seed is at home`);
       if (i > 0 && (g.tip < T.games[i - 1].end || Math.abs(g.tip - T.games[i - 1].tip - T.slot) > 2)) fail(`${g.id}: tip-offs are not evenly spaced`);
       if (g.end - g.tip < 5 * 60_000 || g.end - g.tip > 15 * 60_000) fail(`${g.id}: live for ${Math.round((g.end - g.tip) / 60_000)} minutes`);
       // nothing about a game is known before its feeders finish, and everything once they have
@@ -420,7 +421,7 @@ console.log(`anchors: BOS starters ${[...starters("franchise-bos")].join(", ")} 
   if (winProb(10, 0, 0) !== 1 || winProb(-1, 0, 5) !== 0 || winProb(0, 0, 5) !== 0.5) fail("win probability: a finished game is not settled");
   for (let m = -30; m < 30; m++) if (winProb(m + 1, 600, 2) <= winProb(m, 600, 2) && winProb(m, 600, 2) < 1) fail(`win probability: not rising with the margin at ${m}`);
   if (!(winProb(0, 2880, 15) > 0.85 && winProb(0, 2880, -15) < 0.15)) fail("win probability: the forecast margin does not move the tip-off estimate");
-  // from tip-off the live number must be the forecast: a 6-point favourite with a 12-point spread is phi(0.5)
+  // from tip-off the live number must be the forecast: a 6-point favorite with a 12-point spread is phi(0.5)
   if (Math.abs(winProb(0, 2880, 6, 12) - 0.6915) > 1e-3) fail(`win probability: tip-off does not reproduce the forecast (${winProb(0, 2880, 6, 12)})`);
   if (Math.abs(bestOfSeven(0.5) - 0.5) > 1e-9 || !(bestOfSeven(0.6) > 0.7 && bestOfSeven(0.6) < 0.72)) fail("forecast: best-of-seven arithmetic");
   console.log(`stories: ${Object.entries(kinds).map(([k, v]) => `${k} ${v}`).join(" · ")}`);

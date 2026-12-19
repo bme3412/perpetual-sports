@@ -130,7 +130,7 @@ export interface SimRecord {
   pf: number;
   pa: number;
   /**
-   * its offence and its defence: points per 100 possessions beside the average game under the same rules, so a team
+   * its offense and its defense: points per 100 possessions beside the average game under the same rules, so a team
    * from a slow era is not read as unable to score. For `def`, lower is better.
    */
   off: number;
@@ -150,7 +150,7 @@ export interface LeagueDef {
 }
 
 export function eraForSeason(season: number): string {
-  // season = end year (1979-80 -> 1980), matching the rule sets' labelled spans
+  // season = end year (1979-80 -> 1980), matching the rule sets' labeled spans
   if (season < 1980) return "pre3";
   if (season < 1995) return "handcheck";
   if (season < 2005) return "iso";
@@ -176,7 +176,7 @@ export const homeEraOf = (roster: Stint[]) => {
 /** "Chicago Bulls" -> "Bulls"; "Portland Trail Blazers" -> "Trail Blazers" */
 const nick = (name: string) => (name.endsWith("Trail Blazers") ? "Trail Blazers" : name.split(" ").slice(-1)[0]);
 
-// Colours for teams with no franchise (colleges, themed rosters): fixed pairs that read on the paper background.
+// Colors for teams with no franchise (colleges, themed rosters): fixed pairs that read on the paper background.
 const PALETTE: [string, string][] = [
   ["#1f4e79", "#c9a227"], ["#7a1f2b", "#d9d2c0"], ["#1e5c3a", "#e0b84c"], ["#3b2a6b", "#c9c2e0"], ["#8a4b12", "#1c1c1c"],
   ["#0f5a66", "#e6d5a8"], ["#5a1846", "#e3b23c"], ["#2d3a8c", "#e05a2b"], ["#234d20", "#c8d5b9"], ["#6b2d0f", "#f0c987"],

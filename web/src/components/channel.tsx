@@ -6,12 +6,11 @@
 // clock, so everyone sees the same thing.
 import Link from "next/link";
 import { useEffect, useMemo, useRef, useState } from "react";
-import { ROUNDS, ROUND_NAMES, entrants, gameSeconds, nickname, teamPower, type Game, type League, type Tournament } from "@/lib/league";
-import { seriesChance } from "@/lib/odds";
+import { ROUNDS, ROUND_NAMES, entrants, gameSeconds, nickname, powerText, teamPower, type Game, type League, type Tournament } from "@/lib/league";
 import { at, highlightAt, highlights, liveMs, reelMs, timeline, watchScale } from "@/lib/pace";
 import { scheduledOdds } from "@/lib/forecast";
 import { OT_SECONDS, REGULATION_SECONDS } from "@/lib/sim";
-import { story } from "@/lib/story";
+import { clockText, story } from "@/lib/story";
 import { seasonLabel } from "@/lib/types";
 import { winProb } from "@/lib/winprob";
 import { landed } from "@/lib/choreo";
@@ -19,6 +18,8 @@ import { CourtFloor } from "./floor";
 import { Arena, Showcase } from "./stage";
 import { ScoreBug, usePicks } from "./game";
 import { Countdown, tipText } from "./league";
+import { TeamMark } from "./Mark";
+import { KIND_LABEL } from "./team";
 
 /** The line above the court: the same slot in every state of the channel, so nothing jumps when the state changes. */
 export function Headline({ kicker, children, live = false, long = false }: { kicker: string; children: React.ReactNode; live?: boolean; long?: boolean }) {
@@ -65,14 +66,20 @@ export function Break({ L, last, next, now }: { L: League; last: Game | null; ne
   const from = last && again?.game === last.id ? again.at : last?.end ?? 0;
   const hl = reel && last ? highlightAt(reel.tl, reel.clips, clock - from, reel.scale) : null;
 
-  if (reel && last && hl) {
+  // the starting fives have the floor from the moment the lamps come on, even if the reel has not finished
+  const introDue = !!next && next.g.tip - clock <= INTRO_MS;
+  if (reel && last && hl && !introDue) {
     const clip = reel.clips[hl.clip];
+    // the score and the clock are the reel's own: what they were at the moment on the floor, not the final
+    const seen = landed(reel.tl, hl.ms);
+    const play = seen > 0 ? last.result.plays[seen - 1] : null;
+    const total = gameSeconds(last);
     return (
       <div>
         <Headline long kicker={`Just finished · highlights ${hl.clip + 1} of ${reel.clips.length}`}>{reel.st.headline}.</Headline>
         <Showcase L={L} g={last} lit={false} k={clip.last} pending={landed(reel.tl, hl.ms) <= clip.last} clock={{ tl: reel.tl, ms: hl.ms, speed: reel.scale }}
-          bug={<ScoreBug L={L} g={last} home={last.homeScore} away={last.awayScore} picked={picks[last.id] ?? null}
-            center={<><div className="label text-[0.68rem] text-muted">Final</div><div className="label text-[0.68rem] text-accent">Highlights</div></>} />} />
+          bug={<ScoreBug L={L} g={last} home={play?.home ?? 0} away={play?.away ?? 0} picked={picks[last.id] ?? null}
+            center={<><div className="label text-[0.68rem] text-accent">Highlights</div><div className="num text-[0.9rem] leading-tight">{clockText(Math.min(at(reel.tl, hl.ms).t, total - 0.001), total)}</div></>} />} />
         <p className="mt-2 flex min-h-[2rem] flex-wrap items-baseline gap-x-3 text-[1.05rem] leading-snug md:text-[1.25rem]">
           <span className="label text-[0.7rem] text-accent">{clip.label}</span>
           <span className="font-semibold">{clip.title}.</span>
@@ -97,24 +104,32 @@ export function Break({ L, last, next, now }: { L: League; last: Game | null; ne
     <div>
       <Headline kicker={intro ? `${next.note ?? "Next on the floor"} · the starting fives` : next.note ?? "Next on the floor"}>{nickname(NL, g.away)} at {nickname(NL, g.home)}</Headline>
       <div className="flex justify-center">
+        {/* during the wait the clock is on the floor; once the players need the floor it moves up here, large */}
         <ScoreBug L={NL} g={g} home={null} away={null} picked={picked}
-          center={<><div className="label text-[0.68rem] text-muted">Tips off in</div><div className="num text-[0.95rem] leading-tight"><Countdown to={g.tip} now={now} /></div></>} />
+          center={intro
+            ? <><div className="label text-[0.68rem] text-accent">Tip-off</div><div className="num text-[1.5rem] font-semibold leading-none text-accent">{tipClock(toTip)}</div></>
+            : <><div className="label text-[0.68rem] text-muted">Tip-off</div><div className="num text-[0.95rem] leading-tight">{tipText(g.tip)}</div></>} />
       </div>
       <div className="mt-2">
         <Arena lit={intro} lamps={lamps}
-          court={<CourtFloor L={NL} g={g} mode="intro" compact note={false} lit={lamps > 0} reveal={intro ? called : undefined} />}
+          court={
+            <div className="relative">
+              {/* nobody is on the floor until he is called */}
+              <CourtFloor L={NL} g={g} mode="intro" compact note={false} lit={lamps > 0} reveal={intro ? called : 0} />
+              {!intro && <FloorClock L={NL} g={g} toTip={toTip} />}
+            </div>
+          }
           side={
             <div className="flex h-full flex-col justify-center gap-3 p-4">
               {intro && <Plate L={NL} g={g} called={called} tip={toTip < TIP_MS} />}
               <p className="display text-[1.5rem] leading-none md:text-[1.9rem]">Who wins?</p>
-              {g.series && <p className="-mt-1.5 text-[0.85rem] text-muted">A best-of-seven. The game on the floor is the one that decides it.</p>}
               <div className="grid grid-cols-2 gap-3">
-                <Five L={NL} id={g.away} />
-                <Five L={NL} id={g.home} right />
+                <Side L={NL} id={g.away} seed={g.awaySeed} />
+                <Side L={NL} id={g.home} seed={g.homeSeed} right />
                 <PickButton L={NL} id={g.away} picked={picked} onPick={() => pick(g.id, g.away)} />
                 <PickButton L={NL} id={g.home} picked={picked} onPick={() => pick(g.id, g.home)} />
               </div>
-              <Favourite L={NL} g={g} />
+              <Favorite L={NL} g={g} />
             </div>
           } />
       </div>
@@ -135,10 +150,43 @@ export function Break({ L, last, next, now }: { L: League; last: Game | null; ne
 }
 
 /** The starting-fives intro before a tip-off, real ms: how long it runs, each bank of lamps, each man called, and the last beat. */
-const INTRO_MS = 14_000;
+const INTRO_MS = 30_000;
 const LAMP_MS = 1000;
-const CALL_MS = 1050;
-const TIP_MS = 1200;
+const CALL_MS = 2600;
+const TIP_MS = 2000;
+
+/** Time to tip-off as a clock: "4:07", "0:43"; hours only when there are any. */
+function tipClock(ms: number): string {
+  const sec = Math.max(0, Math.ceil(ms / 1000));
+  const h = Math.floor(sec / 3600), m = Math.floor((sec % 3600) / 60), r = sec % 60;
+  return h > 0 ? `${h}:${String(m).padStart(2, "0")}:${String(r).padStart(2, "0")}` : `${m}:${String(r).padStart(2, "0")}`;
+}
+
+/**
+ * The wait, on an empty floor: the countdown at center court, a team's name in each half (the visitors on the left,
+ * where their five will stand). Quiet for most of the wait; in the last minute the clock turns red.
+ */
+function FloorClock({ L, g, toTip }: { L: League; g: Game; toTip: number }) {
+  const soon = toTip <= 60_000;
+  const half = (id: string, right: boolean) => (
+    <div className={`absolute top-[9%] flex max-w-[40%] items-center gap-2 ${right ? "right-[5%] flex-row-reverse text-right" : "left-[5%]"}`}>
+      <TeamMark team={L.teamById.get(id)!} size={34} />
+      <span className="display truncate text-[1rem] leading-none text-ink/80 sm:text-[1.35rem]">{nickname(L, id)}</span>
+    </div>
+  );
+  return (
+    <div className="pointer-events-none absolute inset-0 z-[4]">
+      {half(g.away, false)}
+      {half(g.home, true)}
+      <div className="absolute inset-0 flex flex-col items-center justify-center" role="timer" aria-label={`Tips off in ${tipClock(toTip)}`}>
+        <div className="bg-sheet/85 px-5 py-2.5 text-center shadow-[0_0_0_1px_var(--rule)] sm:px-8 sm:py-4">
+          <div className={`label text-[0.7rem] tracking-[0.16em] sm:text-[0.8rem] ${soon ? "text-accent" : "text-muted"}`}>Tips off in</div>
+          <div className={`num mt-1 text-[3rem] font-semibold leading-none transition-colors duration-500 sm:text-[4.6rem] ${soon ? "text-accent" : "text-ink"}`}>{tipClock(toTip)}</div>
+        </div>
+      </div>
+    </div>
+  );
+}
 
 /** The plate naming the man just called, beside the court: the face is the one arriving on the floor. */
 function Plate({ L, g, called, tip }: { L: League; g: Game; called: number; tip: boolean }) {
@@ -205,12 +253,18 @@ export function Stakes({ L, T, g, now }: { L: League; T: Tournament; g: Game; no
   );
 }
 
-/** A starting five as a short list, stars first as the roster has them. */
-function Five({ L, id, right = false }: { L: League; id: string; right?: boolean }) {
+/** A side before its five is called: what it is and how strong, and no names. */
+function Side({ L, id, seed, right = false }: { L: League; id: string; seed: number; right?: boolean }) {
+  const t = L.teamById.get(id)!;
   return (
-    <ol className={`space-y-0.5 text-[0.95rem] leading-tight ${right ? "text-right" : ""}`}>
-      {L.rosters.get(id)!.slice(0, 5).map((s) => <li key={s.id} className="truncate">{s.player.name}</li>)}
-    </ol>
+    <div className={`min-w-0 ${right ? "text-right" : ""}`}>
+      <div className={`flex items-center gap-2 ${right ? "flex-row-reverse" : ""}`}>
+        <TeamMark team={t} size={30} />
+        <span className="display min-w-0 truncate text-[1.05rem] leading-tight">{nickname(L, id)}</span>
+      </div>
+      <div className="num mt-1.5 text-[0.85rem]">{seed} seed · strength {powerText(teamPower(L, id))}</div>
+      <div className="mt-0.5 line-clamp-2 text-[0.8rem] leading-snug text-muted">{t.about ?? KIND_LABEL[t.kind]}</div>
+    </div>
   );
 }
 
@@ -223,15 +277,13 @@ function PickButton({ L, id, picked, onPick }: { L: League; id: string; picked: 
   );
 }
 
-/** Who the forecast favours in this game, in a few words (lib/forecast.ts: the pairing simulated beforehand). */
-function Favourite({ L, g }: { L: League; g: Game }) {
-  const se = g.series;
-  // a cup tie is a series, so the forecast is for the tie: from the two teams' strengths (lib/odds.ts)
-  const p = useMemo(() => (se ? seriesChance(teamPower(L, se.hi) - teamPower(L, se.lo)) : scheduledOdds(L, g.home, g.away).p), [L, g.home, g.away, se]);
-  const fav = p >= 0.5 ? (se ? se.hi : g.home) : se ? se.lo : g.away;
+/** Who the forecast favors in this game, in a few words (lib/forecast.ts: the pairing simulated beforehand). */
+function Favorite({ L, g }: { L: League; g: Game }) {
+  const p = useMemo(() => scheduledOdds(L, g.home, g.away).p, [L, g.home, g.away]);
+  const fav = p >= 0.5 ? g.home : g.away;
   return (
-    <p className="text-[0.85rem] text-muted" title={se ? "The chance of winning the best-of-seven, from the two teams' measured strengths. An estimate from an unvalidated model." : "The same pairing simulated 400 times on this court. An estimate from an unvalidated model."}>
-      Forecast: {nickname(L, fav)} {Math.round(Math.max(p, 1 - p) * 100)}%{se ? " to win the tie" : ""} · {tipText(g.tip)}
+    <p className="text-[0.85rem] text-muted" title="The same pairing simulated 400 times on this court. An estimate from an unvalidated model.">
+      Forecast: {nickname(L, fav)} {Math.round(Math.max(p, 1 - p) * 100)}% · {tipText(g.tip)}
     </p>
   );
 }

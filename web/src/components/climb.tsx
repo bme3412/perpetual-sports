@@ -1,6 +1,6 @@
 "use client";
 // The ladder drawn as a climb. On the left, every rung at once: a tall strip with one tick per team in that
-// team's colour, banded into four named tiers, with the viewer's team on it, the best rung it has held and the
+// team's color, banded into four named tiers, with the viewer's team on it, the best rung it has held and the
 // line of where it has been. On the right, the rungs around one point of the strip in full, with the teams that
 // can be called out marked where they stand. Clicking the strip moves the right-hand view there.
 //
@@ -61,8 +61,8 @@ export function Climb({ base, order, team, options, callsLeft, canCall, onCall, 
   // where the right-hand view looks: the viewer's team, until the strip is clicked
   const [look, setLook] = useState<number | null>(null);
   const [open, setOpen] = useState<string | null>(null);
-  const centre = look ?? own ?? 1;
-  const lo = Math.max(1, Math.min(total - 2 * NEAR, centre - NEAR)), hi = Math.min(total, lo + 2 * NEAR);
+  const center = look ?? own ?? 1;
+  const lo = Math.max(1, Math.min(total - 2 * NEAR, center - NEAR)), hi = Math.min(total, lo + 2 * NEAR);
   const callAt = new Map(options.map((o) => [o.rank, o]));
   const near = rows.filter((r) => (r.rank >= lo && r.rank <= hi) || (look == null && callAt.has(r.rank)));
 
@@ -183,8 +183,8 @@ export function Climb({ base, order, team, options, callsLeft, canCall, onCall, 
         {hits && hits.length === 0 && <p className="mt-3 italic text-muted">No team or player on the ladder matches that.</p>}
         <p className="mt-3 text-[0.85rem] leading-snug text-muted">
           {team
-            ? <>The strip is every rung, one line per team in its colour; the red line is where your team has been. Click the strip to look anywhere on it, and a team to see who they are and your chances. {options.length > 0 && <>A marked team can be called out: the game is played now, on their court. Win and you take their rung; lose and you fall as many rungs as you reached for.</>}</>
-            : <>The strip is every rung, one line per team in its colour. Click it to look anywhere on the ladder. Click a team to see who they are.</>}
+            ? <>The strip is every rung, one line per team in its color; the red line is where your team has been. Click the strip to look anywhere on it, and a team to see who they are and your chances. {options.length > 0 && <>A marked team can be called out: the game is played now, on their court. Win and you take their rung; lose and you fall as many rungs as you reached for.</>}</>
+            : <>The strip is every rung, one line per team in its color. Click it to look anywhere on the ladder. Click a team to see who they are.</>}
         </p>
       </div>
     </div>

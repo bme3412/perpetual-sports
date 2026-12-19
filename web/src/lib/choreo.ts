@@ -7,8 +7,8 @@
 // pausing, a live game joined halfway and a highlights reel that cuts between plays all need no special case.
 //
 // Each play gets the stretch of playback between the play before it and its own landing:
-//   transition  everyone runs to the end the offence attacks (skipped after an offensive rebound)
-//   set         the offence stands in its formation, each defender between his man and the rim
+//   transition  everyone runs to the end the offense attacks (skipped after an offensive rebound)
+//   set         the offense stands in its formation, each defender between his man and the rim
 //   action      the pass, the shooter stepping to his spot, the shot; the rebounder closes on the rim
 // A period's first play gets only the stretch from the start of that period: once the last play of a quarter has
 // landed nobody moves until the next quarter begins, so the players stop when the clock does.
@@ -27,12 +27,12 @@ export const COURT_W = 940;
 export const COURT_H = 500;
 export interface Pt { x: number; y: number }
 
-/** Where the five stand on offence, PG to C, in half-court units (lib/shots.ts: 500 wide, basket at the top). */
+/** Where the five stand on offense, PG to C, in half-court units (lib/shots.ts: 500 wide, basket at the top). */
 const FORMATION: [number, number][] = [[250, 348], [84, 262], [416, 262], [362, 104], [138, 104]];
-/** Free throws: the shooter's four team-mates, then the five defenders, in the order they are placed. */
+/** Free throws: the shooter's four teammates, then the five defenders, in the order they are placed. */
 const FT_LINE: [number, number] = [250, 196];
-const FT_OFFENCE: [number, number][] = [[352, 128], [148, 128], [392, 344], [108, 344]];
-const FT_DEFENCE: [number, number][] = [[148, 84], [352, 84], [148, 172], [300, 312], [200, 312]];
+const FT_OFFENSE: [number, number][] = [[352, 128], [148, 128], [392, 344], [108, 344]];
+const FT_DEFENSE: [number, number][] = [[148, 84], [352, 84], [148, 172], [300, 312], [200, 312]];
 /** How far out from the rim a defender stands, as a share of his man's distance; closer on a shot. */
 const GUARD = 0.74;
 const CONTEST = 0.87;
@@ -41,7 +41,7 @@ const ACTION_MS = 2400;
 const TRANSITION_MS = 1800;
 const RESET_MS = 700;
 const GLIDE_UNDER_MS = 900;
-/** How late each slot leaves on the break, as a share of the stagger: guards first, the centre last. */
+/** How late each slot leaves on the break, as a share of the stagger: guards first, the center last. */
 const STAGGER = [0, 0.25, 0.3, 0.7, 1];
 
 const clamp01 = (v: number) => Math.max(0, Math.min(1, v));
@@ -82,7 +82,7 @@ const cache = new WeakMap<Game, Choreo>();
 
 /**
  * The slot of the man who brings the ball up for a five: its best playmaker among the guards, or among the wings
- * when it has no guard, and only among the big men when it has nothing else. A centre does not dribble it up.
+ * when it has no guard, and only among the big men when it has nothing else. A center does not dribble it up.
  */
 function pointMan(five: Stint[]): number {
   const pla = (s: Stint) => s.A.pla ?? 50;
@@ -118,8 +118,8 @@ export function choreo(g: Game, lineups: [Stint[][], Stint[][]]): Choreo {
     if (kind === "ft") {
       // everyone walks to the lane: the shooter on the line, the bigs nearest the rim
       set[by] = toFull(off, FT_LINE[0], FT_LINE[1]);
-      [4, 3, 2, 1, 0].filter((s) => s !== p.slot).forEach((s, i) => { set[marker(off, s)] = toFull(off, FT_OFFENCE[i][0], FT_OFFENCE[i][1]); });
-      [4, 3, 2, 1, 0].forEach((s, i) => { set[marker(def, s)] = toFull(off, FT_DEFENCE[i][0], FT_DEFENCE[i][1]); });
+      [4, 3, 2, 1, 0].filter((s) => s !== p.slot).forEach((s, i) => { set[marker(off, s)] = toFull(off, FT_OFFENSE[i][0], FT_OFFENSE[i][1]); });
+      [4, 3, 2, 1, 0].forEach((s, i) => { set[marker(def, s)] = toFull(off, FT_DEFENSE[i][0], FT_DEFENSE[i][1]); });
     }
     const fin = set.slice();
     const spot = spots[k];
@@ -146,7 +146,7 @@ export function choreo(g: Game, lineups: [Stint[][], Stint[][]]): Choreo {
     const carry = sameEnd ? handler : marker(off, pointMan(lineups[off][p.seg]));
     return { side: off, seg: p.seg, t: p.t, kind, by, carry, handler, reb, steal, made: p.pts > 0, sameEnd, set, fin };
   });
-  // the tip: both fives around the centre circle, each on the half it defends
+  // the tip: both fives around the center circle, each on the half it defends
   const tip: Pt[] = new Array(10);
   for (let s = 0; s < 5; s++) {
     const across = COURT_H / 2 + [0, -120, 120, 62, -62][s];

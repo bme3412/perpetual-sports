@@ -9,7 +9,7 @@ export interface WrittenReport {
   lead: string[];
   sections: { title: string; body: string }[];
   verdict: string;
-  /** the side panels, where the model wrote those too: three things at a glance (offence, defence, a trait), the three takeaways, and the lines under the diagram and the lineup */
+  /** the side panels, where the model wrote those too: three things at a glance (offense, defense, a trait), the three takeaways, and the lines under the diagram and the lineup */
   glance?: { title: string; sub: string }[];
   takeaways?: { strength: string; question: string; risk: string };
   look?: string;

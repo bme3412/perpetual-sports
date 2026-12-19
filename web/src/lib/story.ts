@@ -240,17 +240,14 @@ export function story(L: League, g: Game): Story {
   return out;
 }
 
-/** A cup tie's series score, winner first ("4–2"), or "" for a game that was not part of one. It gives the result away. */
-export const seriesText = (g: Game): string => (g.series ? `${Math.max(...g.series.wins)}–${Math.min(...g.series.wins)}` : "");
-
 /** What the result means in the bracket, as known at `now`. */
 export function stakes(L: League, T: Tournament, g: Game, now: number): string {
   const W = nickname(L, g.winner);
   const Lo = nickname(L, g.loser);
   const ws = T.seedOf.get(g.winner)!, ls = T.seedOf.get(g.loser)!;
   const upset = ws - ls >= 8 ? `An upset: the ${ws} seed beats the ${ls} seed. ` : "";
-  if (g.round === ROUNDS - 1) return `${upset}The ${W} win ${T.theme.id === "open" ? "the Open Cup" : `the ${T.theme.title} cup`}${seriesText(g) ? `, ${seriesText(g)} in the final series` : ""}.`;
+  if (g.round === ROUNDS - 1) return `${upset}The ${W} win ${T.theme.id === "open" ? "the Open Cup" : `the ${T.theme.title} cup`}.`;
   const [a, b] = entrants(T, g.round + 1, g.match >> 1, now);
   const opp = a === g.winner ? b : a;
-  return `${upset}The ${W} ${seriesText(g) ? `take the series ${seriesText(g)} and ` : ""}advance to the ${ROUND_NAMES[g.round + 1].toLowerCase()}${opp ? ` against the ${nickname(L, opp)}` : ""}; the ${Lo}, seeded ${ls}, are out.`;
+  return `${upset}The ${W} advance to the ${ROUND_NAMES[g.round + 1].toLowerCase()}${opp ? ` against the ${nickname(L, opp)}` : ""}; the ${Lo}, seeded ${ls}, are out.`;
 }

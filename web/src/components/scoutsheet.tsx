@@ -1,15 +1,17 @@
 "use client";
 // A team's scouting report as a page: the team and its five large across the top, the write-up under them, and
-// down the side the team at a glance, three takeaways beside how its offence sets up, the best five it can put out
+// down the side the team at a glance, three takeaways beside how its offense sets up, the best five it can put out
 // and the verdict. Every line is written by rule from the team's numbers (lib/scout.ts sheetOf): there is no hand
 // in it, so all the pool's teams have one.
 import type { League } from "@/lib/league";
 import { powerOf, powerText } from "@/lib/league";
 import type { LeagueTeam, TeamKind } from "@/lib/leagueDef";
+import { useTeamArt } from "@/lib/art";
 import { useWrittenReport } from "@/lib/reports";
 import type { Scout } from "@/lib/scout";
 import { seasonLabel, type Stint } from "@/lib/types";
 import { TeamMark } from "./Mark";
+import { FeaturePage } from "./feature";
 import { Portrait } from "./Portrait";
 
 const GOLD = "#d8a13a";
@@ -18,19 +20,19 @@ const KIND_LABEL: Record<TeamKind, string> = {
   franchise: "An all-time franchise roster", themed: "A themed roster",
 };
 
-/** The heading every panel of the page carries: a tab in the accent colour on the panel's top edge. */
+/** The heading every panel of the page carries: a tab in the accent color on the panel's top edge. */
 function Tab({ children, dark = false }: { children: React.ReactNode; dark?: boolean }) {
   return <h3 className={`label inline-block px-3 py-1 text-[0.78rem] tracking-[0.16em] ${dark ? "text-[#f2c879]" : "bg-accent text-paper"}`}>{children}</h3>;
 }
 
 const ICONS = {
-  offence: <path d="M4 20V14M10 20V9M16 20V5M22 20V2" strokeWidth="3" strokeLinecap="square" />,
-  defence: <path d="M13 2l9 3v7c0 5-4 9-9 11-5-2-9-6-9-11V5l9-3z" strokeWidth="2.2" strokeLinejoin="round" />,
+  offense: <path d="M4 20V14M10 20V9M16 20V5M22 20V2" strokeWidth="3" strokeLinecap="square" />,
+  defense: <path d="M13 2l9 3v7c0 5-4 9-9 11-5-2-9-6-9-11V5l9-3z" strokeWidth="2.2" strokeLinejoin="round" />,
   trait: <path d="M4 8h17m0 0l-4-4m4 4l-4 4M22 18H5m0 0l4-4m-4 4l4 4" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round" />,
 };
 
 /** The five as it sets up in the half court: names where the simulator's formation puts them, the ball's first two ways out. */
-function Look({ look, title = "Likely offensive look", note }: { look: Scout["sheet"]["look"]; title?: string; note?: string }) {
+export function Look({ look, title = "Likely offensive look", note }: { look: Scout["sheet"]["look"]; title?: string; note?: string }) {
   // the formation of lib/choreo.ts, in a half court 500 wide: point, two wings, two men inside
   const at: [number, number][] = [[250, 340], [84, 262], [416, 262], [362, 112], [138, 112]];
   return (
@@ -87,6 +89,8 @@ export function ScoutSheet({ base, t, sc, rung, span, children }: {
   // a real team may have its report written out in prose (lib/reports.ts): the words replace the rule-written
   // ones; what the simulation makes of the team is still the rules' to say
   const written = useWrittenReport(t.id, base.def.dataVersion);
+  // a real team with artwork and a written report is set as a feature (components/feature.tsx)
+  const art = useTeamArt(t.id);
   const sh: Scout["sheet"] = written
     ? {
         ...sc.sheet, headline: written.headline, lead: written.lead, verdict: written.verdict,
@@ -109,6 +113,7 @@ export function ScoutSheet({ base, t, sc, rung, span, children }: {
       </div>
     </div>
   );
+  if (art && written && t.real) return <FeaturePage base={base} t={t} sc={sc} written={written} art={art}>{children}</FeaturePage>;
   return (
     <article className="bg-sheet">
       {/* the strip: where it stands and how strong it is */}

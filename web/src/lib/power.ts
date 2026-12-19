@@ -14,9 +14,9 @@
 //   sim.home    What the team's own era's rules are worth to it. Against each opponent of another era it played
 //               twice under its own rules and twice under theirs: this is the difference, so the opponents'
 //               strength cancels out of it.
-//   sim.off     Its offence and its defence, in points per 100 possessions beside the average game under the same
+//   sim.off     Its offense and its defense, in points per 100 possessions beside the average game under the same
 //   sim.def     rules. Points a game would not do: the eras are played at very different paces, and a team from a
-//               slow one would read as unable to score. For defence, lower is better.
+//               slow one would read as unable to score. For defense, lower is better.
 //   the rest    Its share of games won, its scoring and its opponents', and how it shoots and passes.
 //
 // Calculated, by simulation, at export time (scripts/export-league.ts); deterministic. A single game's margin
@@ -112,7 +112,7 @@ export function measurePower(def: LeagueDef, U: Universe): PowerReport {
   const raw = new Map(teams.map((t) => [t.id, acc.get(t.id)!.sum / acc.get(t.id)!.n]));
   const real = teams.filter((t) => t.kind === "season" && t.real);
   const offset = real.length ? real.reduce((s, t) => s + (t.real!.net - raw.get(t.id)!), 0) / real.length : 0;
-  // what a possession is worth, on average, under each set of rules: the yardstick for an offence and a defence
+  // what a possession is worth, on average, under each set of rules: the yardstick for an offense and a defense
   const eraPpp = RULE_SETS.map((_, e) => {
     let pts = 0, poss = 0;
     for (const a of acc.values()) { pts += a.eraPf[e]; poss += a.eraPoss[e]; }

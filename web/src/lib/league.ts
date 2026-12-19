@@ -8,7 +8,7 @@
 //             franchises and the themed rosters)
 //
 // A cup is always a 128-slot bracket; a smaller field gives its top seeds byes. The day's games are spread
-// evenly over the 24 hours: each has a slot, plays live for LIVE_SHARE of it, and the rest is the break.
+// evenly over the 24 hours: each has a slot, and plays live for all of it but the break (BREAK_MS).
 // The whole cup is computed up front, but callers must only show what the clock has revealed: use
 // statusOf / entrants / matchupKnown rather than reading results directly.
 
@@ -22,8 +22,13 @@ export const SLOTS = 128;
 export const ROUNDS = 7;
 export const ROUND_NAMES = ["Round of 128", "Round of 64", "Round of 32", "Round of 16", "Quarterfinals", "Semifinals", "Final"];
 export const ROUND_GAME = ["Round of 128", "Round of 64", "Round of 32", "Round of 16", "Quarterfinal", "Semifinal", "Final"];
-/** The share of its slot a game is live for; the rest is the break before the next tip-off. */
-export const LIVE_SHARE = 0.72;
+/**
+ * The break between one game's end and the next tip-off: room for the highlights reel (up to 45 seconds), a short
+ * wait to pick a side, and the starting fives (30 seconds). The rest of a slot is the game, which is never live
+ * for more than MAX_LIVE_MS: in a small field the break is longer.
+ */
+export const BREAK_MS = 2 * 60_000;
+export const MAX_LIVE_MS = 15 * 60_000;
 /** How far back history is kept. */
 export const HISTORY_DAYS = 14;
 
@@ -89,26 +94,7 @@ export interface Game {
   awayScore: number;
   winner: string;
   loser: string;
-  /** a cup tie is a series (see play()): this game is its last. Absent on exhibitions and Ladder games. */
-  series?: Series;
 }
-
-/**
- * A cup tie: a best-of-seven between the two teams, of which the game shown is the one that decided it. `hi` is
- * the higher seed, which has the extra home game. Everything here gives the result away, so it is shown only once
- * the game has been seen.
- */
-export interface Series {
-  hi: string;
-  lo: string;
-  /** games won by the higher seed and by the lower */
-  wins: [number, number];
-  /** every game in order: who hosted and the score, host first */
-  games: { home: string; homeScore: number; awayScore: number }[];
-}
-/** Who hosts each game of a tie: the higher seed (0) has games one, two, five and seven. */
-export const SERIES_HOSTS = [0, 0, 1, 1, 0, 1, 0];
-export const SERIES_WINS = 4;
 
 export interface Tournament {
   day: number;
@@ -156,31 +142,15 @@ export const teamPower = (L: League, id: string) => { const t = L.teamById.get(i
 /** "+17.7", "−2.5": strength as it is printed. */
 export const powerText = (v: number) => `${v < 0 ? "−" : "+"}${Math.abs(v).toFixed(1)}`;
 
-/**
- * One cup tie. A single game between good teams is close to a coin weighted 70-30, and a cup is seven of them in a
- * row, so a tie is played as a best-of-seven: the higher seed hosts games one, two, five and seven, each game under
- * its host's era rules. The series is played out here in full; the game put on the floor is its last, the one that
- * decided it, so the winner of the game shown is the team that goes through.
- */
+/** One cup tie: a single game, on the higher seed's court and under its era's rules. Whoever wins goes through. */
 function play(L: League, id: string, day: number, round: number, match: number, a: string, b: string, seedOf: Map<string, number>): Omit<Game, "tip" | "end"> {
-  const [hi, lo] = seedOf.get(a)! < seedOf.get(b)! ? [a, b] : [b, a];
-  const wins: [number, number] = [0, 0];
-  const games: Series["games"] = [];
-  let last: { home: string; away: string; era: string; result: GameResult } | null = null;
-  for (let n = 0; n < SERIES_HOSTS.length && wins[0] < SERIES_WINS && wins[1] < SERIES_WINS; n++) {
-    const home = SERIES_HOSTS[n] === 0 ? hi : lo, away = home === hi ? lo : hi;
-    const era = L.teamById.get(home)!.homeEra;
-    const result = simulateGame(L.rosters.get(home)!, L.rosters.get(away)!, RULE_SETS.find((x) => x.id === era)!, hashSeed("game", L.def.version, L.def.dataVersion, id, n), edgesOf(L, home, away));
-    wins[(result.scoreA > result.scoreB ? home : away) === hi ? 0 : 1]++;
-    games.push({ home, homeScore: result.scoreA, awayScore: result.scoreB });
-    last = { home, away, era, result };
-  }
-  const { home, away, era, result } = last!;
+  const [home, away] = seedOf.get(a)! < seedOf.get(b)! ? [a, b] : [b, a];
+  const era = L.teamById.get(home)!.homeEra;
+  const result = simulateGame(L.rosters.get(home)!, L.rosters.get(away)!, RULE_SETS.find((x) => x.id === era)!, hashSeed("game", L.def.version, L.def.dataVersion, id), edgesOf(L, home, away));
   const homeWon = result.scoreA > result.scoreB;
   return {
     id, day, round, match, home, away, homeSeed: seedOf.get(home)!, awaySeed: seedOf.get(away)!, era,
     result, homeScore: result.scoreA, awayScore: result.scoreB, winner: homeWon ? home : away, loser: homeWon ? away : home,
-    series: { hi, lo, wins, games },
   };
 }
 
@@ -242,7 +212,7 @@ function build(L: League, day: number, seeds: string[], wildcard?: Tournament["w
   const slot = DAY_MS / pending.length;
   const games = pending.map((g, k): Game => {
     const tip = Math.round(start + k * slot);
-    return Object.assign(g, { tip, end: Math.round(tip + slot * LIVE_SHARE) });
+    return Object.assign(g, { tip, end: Math.round(tip + Math.min(MAX_LIVE_MS, slot - BREAK_MS)) });
   });
   return { day, theme: themeOf(day), start, slot, seeds, seedOf, rounds, adv, games, champion: adv[ROUNDS - 1][0]!, wildcard };
 }

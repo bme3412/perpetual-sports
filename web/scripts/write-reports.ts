@@ -11,7 +11,7 @@
 // player-seasons, the theme it was built to, and what the site's simulation measured of it.
 //
 // Each team's facts (its record, ratings and league ranks, its games and playoff series, its players' numbers
-// and honours: all Observed, already in pool.json and universe.json) are set out as a brief, and the model writes
+// and honors: all Observed, already in pool.json and universe.json) are set out as a brief, and the model writes
 // from the brief alone. Nothing it writes is trusted on sight: every number in a report has to be a number in
 // its brief, and a report that fails is written once more and then left out, so that team keeps the text the
 // rules write (lib/scout.ts). Needs ANTHROPIC_API_KEY (or an `ant auth login` profile). Sends public statistics
@@ -29,7 +29,7 @@ import { scoutTeam } from "../src/lib/scout";
 import type { Notes } from "../src/lib/notes";
 import { RULE_SETS } from "../src/lib/matchup";
 import type { Stint } from "../src/lib/types";
-import { honours } from "./write-notes";
+import { honors } from "./write-notes";
 
 const MODEL = "claude-opus-5-5";
 const OUT = new URL("../public/data/reports.json", import.meta.url);
@@ -68,8 +68,8 @@ function brief(t: LeagueTeam): string {
   add("Record", `${r.w}–${r.l}${of("wins")}`);
   add("Outcome", champ == null ? (r.playoffs ? "made the playoffs; the champion of this season is not in the record" : "missed the playoffs") : champ === t.fr ? "won the championship" : r.playoffs ? "made the playoffs, did not win the championship" : "missed the playoffs");
   add("Average margin", r.mov == null ? null : `${r.mov >= 0 ? "+" : "−"}${Math.abs(r.mov).toFixed(1)} points a game${of("net")}`);
-  add("Offence", r.ortg == null ? null : `${r.ortg.toFixed(1)} points per 100 possessions${of("off")}`);
-  add("Defence", r.drtg == null ? null : `${r.drtg.toFixed(1)} allowed per 100 possessions${of("def")}`);
+  add("Offense", r.ortg == null ? null : `${r.ortg.toFixed(1)} points per 100 possessions${of("off")}`);
+  add("Defense", r.drtg == null ? null : `${r.drtg.toFixed(1)} allowed per 100 possessions${of("def")}`);
   add("Pace", r.pace == null ? null : `${r.pace.toFixed(1)} possessions a game${of("pace")}, 1st being fastest`);
   add("Average age", one(r.age));
   add("Arena", r.arena);
@@ -110,7 +110,7 @@ function brief(t: LeagueTeam): string {
   });
   // the two pictures on the page, so their captions can be written
   const sh = scoutTeam(L, order, t.id).sheet;
-  lines.push(`Diagram on the page ("Who the offence ran through"): the ball starts with ${sh.look.names[sh.look.from]} (most assists among the starters), with arrows to ${sh.look.to.map((i) => sh.look.names[i]).join(" and ")} (the starters who scored most).`);
+  lines.push(`Diagram on the page ("Who the offense ran through"): the ball starts with ${sh.look.names[sh.look.from]} (most assists among the starters), with arrows to ${sh.look.to.map((i) => sh.look.names[i]).join(" and ")} (the starters who scored most).`);
   const out = roster.slice(0, 5).filter((s) => !sh.love.five.includes(s));
   lines.push(`Lineup panel on the page ("${sh.love.same ? "The five to finish with" : "The lineup we'd love to see"}"): ${sh.love.five.map((s) => s.player.name).join(", ")}` +
     (sh.love.same ? ". This is the starting five." : `. It is the site's pick of this roster's best five by its ratings, not a lineup the record shows: ${sh.love.five.filter((s) => !roster.slice(0, 5).includes(s)).map((s) => s.player.name).join(" and ")} in for ${out.map((s) => s.player.name).join(" and ")}.`));
@@ -145,13 +145,13 @@ function builtBrief(t: LeagueTeam): string {
   const sim = t.sim;
   if (sim) {
     lines.push(`  Won ${(sim.win * 100).toFixed(1)}% of its games against the rest of the pool; scored ${sim.pf.toFixed(1)} and allowed ${sim.pa.toFixed(1)} a game`);
-    lines.push(`  Offence: ${sim.off >= 0 ? "+" : "−"}${Math.abs(sim.off).toFixed(1)} points per 100 possessions against the pool's average; defence: ${sim.def >= 0 ? "+" : "−"}${Math.abs(sim.def).toFixed(1)} allowed per 100 against the average (below zero is better)`);
+    lines.push(`  Offense: ${sim.off >= 0 ? "+" : "−"}${Math.abs(sim.off).toFixed(1)} points per 100 possessions against the pool's average; defense: ${sim.def >= 0 ? "+" : "−"}${Math.abs(sim.def).toFixed(1)} allowed per 100 against the average (below zero is better)`);
     lines.push(`  ${(sim.tpr * 100).toFixed(1)}% of its shots were threes; ${(sim.ast * 100).toFixed(1)}% of its baskets were assisted`);
     lines.push(`  Home court: ${eraName(t.homeEra).toLowerCase()} rules${sim.home != null ? `, worth ${sim.home >= 0 ? "+" : "−"}${Math.abs(sim.home).toFixed(1)} points a game to it against playing under an opponent's` : ""}`);
   }
-  lines.push("Players, the starting five first (PG, SG, SF, PF, C), then the bench in order. Each is one real season: per-game numbers and honours from the record, then the site's scouting note on that season.");
+  lines.push("Players, the starting five first (PG, SG, SF, PF, C), then the bench in order. Each is one real season: per-game numbers and honors from the record, then the site's scouting note on that season.");
   roster.forEach((s, i) => {
-    const hon = honours(s);
+    const hon = honors(s);
     const num = [[s.mpg, "minutes"], [s.ppg, "points"], [s.rpg, "rebounds"], [s.apg, "assists"], [s.spg, "steals"], [s.bpg, "blocks"]] as const;
     const shoot = [s.fgp != null ? `${pct(s.fgp)} from the field` : "", s.fg3p != null && (s.fg3a ?? 0) >= 1 ? `${pct(s.fg3p)} on ${one(s.fg3a)} threes` : "", s.ftp != null ? `${pct(s.ftp)} at the line` : ""].filter(Boolean);
     const n = notes[s.id];
@@ -166,12 +166,12 @@ function builtBrief(t: LeagueTeam): string {
 // ---------------------------------------------------------------- the writing
 const SYSTEM = `You are writing for Perpetual Sports, a site that stages an endless cup between basketball teams from every era. Each real NBA team in it has a one-page scouting report, laid out like a magazine sheet, and you are writing the words of that report from the team's season as it actually happened.
 
-The reader is a basketball fan who knows the game but may not know this team. They should come away knowing what kind of team it was: how it won or lost, who carried it, where it was strong and where it could be beaten, and how its season ended. Write as a scout who watched the whole season and is now setting it down plainly: specific, confident, past tense, no hype and no clichés. British spelling (offence, defence), since the rest of the site uses it.
+The reader is a basketball fan who knows the game but may not know this team. They should come away knowing what kind of team it was: how it won or lost, who carried it, where it was strong and where it could be beaten, and how its season ended. Write as a scout who watched the whole season and is now setting it down plainly: specific, confident, past tense, no hype and no clichés. American spelling (offense, defense, center), as the rest of the site uses.
 
 You will be given a brief of facts about one team. The brief is your only source. The site labels everything it shows as observed, and a reader will check your numbers against the record, so:
-- Use only what the brief states. Do not add games, scores, injuries, trades, coaches, nicknames, quotes or history from your own memory, even where you are sure of them. The brief gives players' names, numbers and honours; that is all you know about them.
+- Use only what the brief states. Do not add games, scores, injuries, trades, coaches, nicknames, quotes or history from your own memory, even where you are sure of them. The brief gives players' names, numbers and honors; that is all you know about them.
 - Copy every number exactly as the brief gives it, in digits. Do not round, add, subtract or work out new figures, and do not turn a number into words. You may leave numbers out; choose the ones that tell the story.
-- You may reason about what the facts mean together (a slow team with the best defence won by grinding games down; a team 26th at getting to the line lived on jump shots). That interpretation is the point of the report. Keep it tied to the facts beside it.
+- You may reason about what the facts mean together (a slow team with the best defense won by grinding games down; a team 26th at getting to the line lived on jump shots). That interpretation is the point of the report. Keep it tied to the facts beside it.
 - If the brief says something is not available, do not write about it.
 
 What to write:
@@ -186,23 +186,23 @@ What to write:
 - verdict: one sentence, at most 25 words, that sums the team up.
 
 The page also has side panels, read at a glance by someone who may not read the report. Write these too. They should not repeat the report's sentences; each is a compressed, standalone read.
-- glance: exactly three items, in this order: the offence, the defence, and the one trait that most marks this team out (not its record alone). Each has a title of 2 to 4 words that characterises it (not just a rank) and a sub of at most 14 words carrying the figure that backs it.
+- glance: exactly three items, in this order: the offense, the defense, and the one trait that most marks this team out (not its record alone). Each has a title of 2 to 4 words that characterizes it (not just a rank) and a sub of at most 14 words carrying the figure that backs it.
 - strength: the team's greatest strength, 15 to 30 words: name it and say why it mattered.
 - question: the biggest question an opponent's scout would ask about this team, put as a question and then answered from the record, 15 to 30 words.
 - risk: the primary risk in backing this team, 15 to 30 words. It must be a different point from the question. If the record shows almost nothing, name the nearest thing honestly and do not inflate it.
-- look: a caption for the diagram described in the brief, 15 to 30 words: who the offence ran through and where the ball went, with their numbers.
+- look: a caption for the diagram described in the brief, 15 to 30 words: who the offense ran through and where the ball went, with their numbers.
 - love: a caption for the lineup panel described in the brief, 20 to 40 words: what that five offers, from those players' numbers. Where the brief says it is the site's pick and not the starting five, write it as a lineup one would like to see, never as one the team used.
 
 Plain prose in every field: no lists, no headings, no markdown.`;
 
 const SYSTEM_BUILT = `You are writing for Perpetual Sports, a site that stages an endless cup between basketball teams from every era. Besides real teams, it fields teams that never existed: rosters of twelve single player-seasons gathered by a rule (every left-hander, a country's best, the players a draft passed over), each man as he was in one real year. Each has a one-page scouting report, laid out like a magazine sheet, and you are writing the words of that report.
 
-The reader is a basketball fan. They should come away knowing what this team is and why it is interesting, who it is built around, how these particular seasons would fit together on one floor, where the roster is strong and where the rule that made it leaves it short. Write as a scout assessing a roster: specific, confident, no hype and no clichés. British spelling (offence, defence, centre).
+The reader is a basketball fan. They should come away knowing what this team is and why it is interesting, who it is built around, how these particular seasons would fit together on one floor, where the roster is strong and where the rule that made it leaves it short. Write as a scout assessing a roster: specific, confident, no hype and no clichés. American spelling (offense, defense, center).
 
 You will be given a brief: the rule the team was built to, what the site's simulation measured of it, and the twelve player-seasons, each with its real numbers and a scouting note on that season. The brief is your only source:
 - Use only what the brief states. Do not add games, injuries, trades, coaches, nicknames, quotes or history from your own memory, even where you are sure of them. You know each player only as the season in the brief.
 - Copy every number exactly as the brief gives it, in digits. Do not round, add, subtract, average or work out new figures, and do not turn a number into words. Leave numbers out freely.
-- Keep three kinds of statement apart. What a player did in his season is history: past tense. How the twelve would play together is your judgement: say "would", and ground it in the notes (two men who both needed the ball; no one who shot threes; one rim protector and no cover for him). What the simulation measured is the simulation's: say so ("in the site's simulation", "on the ladder").
+- Keep three kinds of statement apart. What a player did in his season is history: past tense. How the twelve would play together is your judgment: say "would", and ground it in the notes (two men who both needed the ball; no one who shot threes; one rim protector and no cover for him). What the simulation measured is the simulation's: say so ("in the site's simulation", "on the ladder").
 - The fit between the seasons is the point of the report. Look for what a list of names hides: overlap, a missing skill, an era's habits, age, who gives way to whom.
 - Seasons come from different years, so a player's age and club are those of his own season. Do not write as though the twelve shared a season, unless the brief says it is a what-if on a real team.
 
@@ -217,11 +217,11 @@ What to write:
 - verdict: one sentence, at most 25 words, that sums the team up.
 
 The page also has side panels, read at a glance by someone who may not read the report. They should not repeat the report's sentences; each is a compressed, standalone read.
-- glance: exactly three items, in this order: the offence, the defence, and the one trait that most marks this team out. Each has a title of 2 to 4 words that characterises it and a sub of at most 14 words carrying a figure from the brief that backs it.
+- glance: exactly three items, in this order: the offense, the defense, and the one trait that most marks this team out. Each has a title of 2 to 4 words that characterizes it and a sub of at most 14 words carrying a figure from the brief that backs it.
 - strength: the team's greatest strength, 15 to 30 words.
 - question: the biggest question about this roster, put as a question and then answered from the brief, 15 to 30 words.
 - risk: the primary risk in backing this team, 15 to 30 words. A different point from the question.
-- look: a caption for the diagram described in the brief, 15 to 30 words: who the offence would run through and where the ball would go, with their numbers.
+- look: a caption for the diagram described in the brief, 15 to 30 words: who the offense would run through and where the ball would go, with their numbers.
 - love: a caption for the lineup panel described in the brief, 20 to 40 words: what that five offers, from those players' numbers and notes.
 
 Plain prose in every field: no lists, no headings, no markdown.`;

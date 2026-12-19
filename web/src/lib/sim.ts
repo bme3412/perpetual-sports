@@ -1,6 +1,6 @@
 // possession-v0: an exhibition basketball simulation over estimated, era-relative attributes.
 // UNVALIDATED. It is tuned so scores, home edge and win spreads look like the NBA (scripts/sim-calibrate.ts),
-// not backtested against real results. Every result it produces is labelled as such in the UI.
+// not backtested against real results. Every result it produces is labeled as such in the UI.
 //
 // A game is a pure function of (home roster, away roster, rule set, seed): same inputs, same box score.
 // The home team's era sets pace, three-point volume and how much each skill matters (RULE_SETS emphasis).

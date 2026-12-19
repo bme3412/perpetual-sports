@@ -25,14 +25,14 @@ const ord = (n: number) => { const s = ["th", "st", "nd", "rd"], v = n % 100; re
 const one = (v: number | null | undefined) => (v == null ? null : v.toFixed(1));
 const pct = (v: number | null | undefined) => (v == null ? null : `${(v * 100).toFixed(1)}%`);
 
-/** The honours of a season, as the record gives them. */
-export const honours = (s: Stint) => [s.mvp ? "Most Valuable Player" : "", s.dpoy ? "Defensive Player of the Year" : "", s.smoy ? "Sixth Man of the Year" : "", s.roy ? "Rookie of the Year" : "",
+/** The honors of a season, as the record gives them. */
+export const honors = (s: Stint) => [s.mvp ? "Most Valuable Player" : "", s.dpoy ? "Defensive Player of the Year" : "", s.smoy ? "Sixth Man of the Year" : "", s.roy ? "Rookie of the Year" : "",
   s.allNba ? `All-NBA ${s.allNba} team` : "", s.allDef ? `All-Defensive ${s.allDef} team` : "", s.allStar ? "All-Star" : "", ...(s.traded ? s.splitAwards.map((a) => `${a} (for the whole season, with two clubs)`) : [])].filter(Boolean);
 
 const REGULAR = 24; // minutes a game to be ranked among the league's regulars
 const RANKED: [keyof Stint, string][] = [["ppg", "points"], ["rpg", "rebounds"], ["apg", "assists"], ["spg", "steals"], ["bpg", "blocks"], ["tsp", "true shooting"]];
 
-/** The facts of one player-season, as labelled lines: the model's only source. */
+/** The facts of one player-season, as labeled lines: the model's only source. */
 export function noteBrief(s: Stint, U: Universe): string {
   const p = s.player, lines: string[] = [];
   const add = (label: string, v: string | null | undefined | false) => { if (v) lines.push(`${label}: ${v}`); };
@@ -52,10 +52,10 @@ export function noteBrief(s: Stint, U: Universe): string {
     s.ftp != null ? `${pct(s.ftp)} on ${one(s.fta)} free throws a game` : ""].filter(Boolean).join("; "));
   add("True shooting", s.tsp != null ? `${pct(s.tsp)}${s.rts != null ? `, ${Math.abs(s.rts * 100).toFixed(1)} points ${s.rts >= 0 ? "above" : "below"} the league average` : ""}` : null);
   add("Share of his team's possessions he used", s.usg != null ? `${s.usg.toFixed(1)}% (20% is an even share)` : null);
-  add("Box plus-minus", s.bpm != null ? `${s.bpm >= 0 ? "+" : "−"}${Math.abs(s.bpm).toFixed(1)}${s.obpm != null && s.dbpm != null ? ` (offence ${s.obpm >= 0 ? "+" : "−"}${Math.abs(s.obpm).toFixed(1)}, defence ${s.dbpm >= 0 ? "+" : "−"}${Math.abs(s.dbpm).toFixed(1)}); 0 is an average player` : ""}` : null);
+  add("Box plus-minus", s.bpm != null ? `${s.bpm >= 0 ? "+" : "−"}${Math.abs(s.bpm).toFixed(1)}${s.obpm != null && s.dbpm != null ? ` (offense ${s.obpm >= 0 ? "+" : "−"}${Math.abs(s.obpm).toFixed(1)}, defense ${s.dbpm >= 0 ? "+" : "−"}${Math.abs(s.dbpm).toFixed(1)}); 0 is an average player` : ""}` : null);
   add("Win shares", s.ws != null ? `${s.ws.toFixed(1)}` : null);
-  const hon = honours(s);
-  add("Honours that season", hon.length ? hon.join(", ") : "none");
+  const hon = honors(s);
+  add("Honors that season", hon.length ? hon.join(", ") : "none");
   add("Share of the MVP vote", s.mvpShare > 0 && !s.traded ? `${(s.mvpShare * 100).toFixed(1)}%` : null);
   add("Career, in all", `${p.allStars} All-Star selection${p.allStars === 1 ? "" : "s"}, ${p.rings} championship${p.rings === 1 ? "" : "s"}${p.mvps ? `, ${p.mvps} MVP award${p.mvps === 1 ? "" : "s"}` : ""}${p.hof ? "; in the Hall of Fame" : ""}`);
   // where he stood among the league's regulars that season
@@ -71,19 +71,19 @@ export function noteBrief(s: Stint, U: Universe): string {
     add(`Among the league's ${peers.length} regulars (${REGULAR} minutes a game or more)`, ranks.length ? ranks.join(", ") : "outside the top 20 in points, rebounds, assists, steals, blocks and true shooting");
   }
   const A = s.A;
-  lines.push(`The site's own estimates of him that season, for your judgement only (do not quote these numbers): scoring ${A.sco ?? "?"}, shooting ${A.sho ?? "?"}, playmaking ${A.pla ?? "?"}, rebounding ${A.reb ?? "?"}, defence ${A.def ?? "?"}, rim protection ${A.rim ?? "?"}, on a scale where 50 is an ordinary regular and 90 is among the best of his time${s.tags.length ? `; style: ${s.tags.join(", ")}` : ""}.`);
+  lines.push(`The site's own estimates of him that season, for your judgment only (do not quote these numbers): scoring ${A.sco ?? "?"}, shooting ${A.sho ?? "?"}, playmaking ${A.pla ?? "?"}, rebounding ${A.reb ?? "?"}, defense ${A.def ?? "?"}, rim protection ${A.rim ?? "?"}, on a scale where 50 is an ordinary regular and 90 is among the best of his time${s.tags.length ? `; style: ${s.tags.join(", ")}` : ""}.`);
   return lines.join("\n");
 }
 
 const SYSTEM = `You are writing for Perpetual Sports, a site that stages an endless cup between basketball teams from every era. Its rosters are made of single player-seasons: one man as he was in one year. You are writing the scouting note on one such season, from that season as it actually happened.
 
-The note is read on the player's card, and it is also what the site's team reports are built from: when this season is put on a roster with eleven others, the writer of that team's report will know this player only through your note. So say what kind of player he was that year and what a team gets from him: how he scored, whether he made others better, what he did on defence and on the glass, how much of the offence he took, and what he could not do. Be specific and plain, past tense, no hype and no clichés. British spelling (offence, defence, centre).
+The note is read on the player's card, and it is also what the site's team reports are built from: when this season is put on a roster with eleven others, the writer of that team's report will know this player only through your note. So say what kind of player he was that year and what a team gets from him: how he scored, whether he made others better, what he did on defense and on the glass, how much of the offense he took, and what he could not do. Be specific and plain, past tense, no hype and no clichés. American spelling (offense, defense, center).
 
 You will be given a brief of facts about the season. The brief is your only source:
-- Use only what the brief states. Do not add games, injuries, trades, coaches, nicknames, team-mates, quotes or history from your own memory, even where you are sure of them.
+- Use only what the brief states. Do not add games, injuries, trades, coaches, nicknames, teammates, quotes or history from your own memory, even where you are sure of them.
 - Copy every number exactly as the brief gives it, in digits. Do not round, add, subtract or work out new figures, and do not turn a number into words. Leave numbers out freely; three or four well-chosen figures are enough.
-- The site's own estimates at the end of the brief are there to guide your judgement of his strengths and weaknesses. Never quote them or mention that they exist.
-- Reasoning about what the facts mean together is the point (a centre with no threes and many free throws lived at the rim; a guard with a high share of possessions and low assists looked for his own shot). Keep it tied to the facts.
+- The site's own estimates at the end of the brief are there to guide your judgment of his strengths and weaknesses. Never quote them or mention that they exist.
+- Reasoning about what the facts mean together is the point (a center with no threes and many free throws lived at the rim; a guard with a high share of possessions and low assists looked for his own shot). Keep it tied to the facts.
 - Where the record is thin (early seasons have no steals, blocks or threes), do not guess at what is missing.
 
 What to write:
@@ -97,7 +97,7 @@ const Note = z.object({ note: z.string(), gives: z.string(), lacks: z.string() }
 
 const numbers = (text: string) => new Set([...text.matchAll(/\d+(?:\.\d+)?/g)].map((m) => m[0]));
 function faults(n: z.infer<typeof Note>, facts: string): string[] {
-  // the estimates are in the brief for judgement only: a number that appears nowhere else in it is not his to quote
+  // the estimates are in the brief for judgment only: a number that appears nowhere else in it is not his to quote
   const have = numbers(facts.split("\n").filter((l) => !l.startsWith("The site's own estimates")).join("\n"));
   const text = [n.note, n.gives, n.lacks].join(" ");
   const bad = [...numbers(text)].filter((x) => !have.has(x));

@@ -214,7 +214,7 @@ export const CHALLENGES: Challenge[] = [
     id: "specialists", title: "The Specialists", category: "Playing styles", objective: "overall", size: 12,
     rules: R({ candidate: [{ kind: "eliteSkills", exactly: 1, threshold: 85, othersMax: 70 }] }), status: "ready",
   },
-  // centres who ran the offence: four assists a game or more
+  // centers who ran the offense: four assists a game or more
   themed("point-centers", "Point Centers", "Playing styles", [{ kind: "position", any: ["C"] }, { kind: "stat", stat: "apg", min: 4 }]),
   themed("triple-doubles", "Triple-Double Club", "Playing styles", [{ kind: "stat", stat: "rpg", min: 7 }, { kind: "stat", stat: "apg", min: 7 }]),
   // the three-point era's best who did not take them
@@ -286,8 +286,8 @@ export const ABOUT: Record<string, string> = {
   "allstars-2000s": "The best All-Star seasons of the 2000s, one a player",
   "allstars-2010s": "The best All-Star seasons of the 2010s, one a player",
   "generational-five": "The best roster that draws on at least five different decades",
-  "old-school": "Seasons up to 1993–94 only, picked for inside scoring, rebounding and physical defence",
-  "modern-warfare": "Seasons from 2013–14 on, picked for shooting and defence that can switch",
+  "old-school": "Seasons up to 1993–94 only, picked for inside scoring, rebounding and physical defense",
+  "modern-warfare": "Seasons from 2013–14 on, picked for shooting and defense that can switch",
   "draft-1984": "The draft class of 1984, each man in his best season",
   "draft-1996": "The draft class of 1996, each man in his best season",
   "draft-2003": "The draft class of 2003, each man in his best season",
@@ -317,9 +317,9 @@ export const ABOUT: Record<string, string> = {
   "defensive-fortress": "The twelve best defensive seasons that make a team, one a player",
   "snipers": "The best shooting seasons since the three-point line came in",
   "architects": "The best playmaking seasons, one a player",
-  "twin-towers": "A roster that starts two centres, with seven-footers preferred",
+  "twin-towers": "A roster that starts two centers, with seven-footers preferred",
   "specialists": "Players with exactly one elite skill and nothing else above ordinary",
-  "point-centers": "Centres who ran the offence: four assists a game or more",
+  "point-centers": "Centers who ran the offense: four assists a game or more",
   "triple-doubles": "Seasons of seven rebounds and seven assists a game or more",
   "no-threes": "The best seasons of the three-point era by players who did not shoot them",
   "college-kings": "The strongest roster that can be made from one university's alumni",

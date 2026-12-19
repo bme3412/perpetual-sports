@@ -20,7 +20,7 @@ export function SimLabel({ className = "" }: { className?: string }) {
 export function TeamTag({ L, id, size = "md", link = true }: { L: League; id: string; size?: "sm" | "md" | "lg"; link?: boolean }) {
   const t = L.teamById.get(id)!;
   const text = size === "lg" ? "text-[1.6rem]" : size === "sm" ? "text-[0.95rem]" : "text-[1.15rem]";
-  // the team's mark (components/Mark.tsx) stands where a swatch of its colours used to
+  // the team's mark (components/Mark.tsx) stands where a swatch of its colors used to
   const body = (
     <span className="inline-flex max-w-full min-w-0 items-center gap-2">
       <TeamMark team={t} size={size === "lg" ? 34 : size === "sm" ? 20 : 24} />

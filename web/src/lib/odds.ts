@@ -4,16 +4,21 @@
 // round by reaching this one and beating whoever comes out of the other half of its match, each possible opponent
 // weighted by its own chance of being there. Ties already decided at `now` are taken as they went.
 //
-// What it rests on is the chance one team beats another over a series. That is not simulated pairing by pairing
+// What it rests on is the chance one team beats another in a tie, which is one game on the higher seed's court.
+// That is not simulated pairing by pairing
 // (a field has thousands of possible pairings): it is read off the two teams' measured strengths (lib/power.ts).
-// A single game's margin strays about 13 points from what the strengths say, and the host is worth about 3;
+// A single game's margin strays about 12 points from what the strengths say, and the host is worth about 2;
 // those two numbers reproduce how often the stronger team has won cup games at every size of gap. An estimate
 // from an unvalidated model, like every forecast here.
 
-import { ROUNDS, SERIES_HOSTS, SERIES_WINS, entrants, teamPower, type League, type Tournament } from "./league";
+import { ROUNDS, entrants, teamPower, type League, type Tournament } from "./league";
 
-const GAME_SD = 13;
-const HOME_POINTS = 3;
+/** A best-of-seven, as a way of saying what a gap in strength means: the stronger side hosts games one, two, five and seven. */
+const SERIES_HOSTS = [0, 0, 1, 1, 0, 1, 0];
+const SERIES_WINS = 4;
+
+const GAME_SD = 12;
+const HOME_POINTS = 2;
 
 /** Standard normal CDF. */
 function phi(x: number): number {
@@ -23,7 +28,10 @@ function phi(x: number): number {
   return x >= 0 ? 1 - p : p;
 }
 
-/** The chance the higher seed wins a best-of-seven, given its strength in points over the lower seed. */
+/** The chance the host wins one game, given its strength in points over the visitor. */
+export const gameChance = (gap: number): number => phi((gap + HOME_POINTS) / GAME_SD);
+
+/** The chance a team would win a best-of-seven with home advantage, given its strength in points over the other. Cup ties are single games: this is used to describe a team's strength (lib/scout.ts). */
 export function seriesChance(gap: number): number {
   const pHome = phi((gap + HOME_POINTS) / GAME_SD), pAway = phi((gap - HOME_POINTS) / GAME_SD);
   // the chance of standing at (a, b) wins after a + b games
@@ -43,10 +51,10 @@ export function seriesChance(gap: number): number {
   return won;
 }
 
-/** The chance `a` beats `b` in a cup tie of `T`: the higher seed of the two has the extra home game. */
+/** The chance `a` beats `b` in a cup tie of `T`: one game, on the court of the higher seed of the two. */
 export function tieChance(L: League, T: Tournament, a: string, b: string): number {
   const hi = (T.seedOf.get(a) ?? 999) < (T.seedOf.get(b) ?? 999) ? a : b;
-  const p = seriesChance(teamPower(L, hi) - teamPower(L, hi === a ? b : a));
+  const p = gameChance(teamPower(L, hi) - teamPower(L, hi === a ? b : a));
   return hi === a ? p : 1 - p;
 }
 

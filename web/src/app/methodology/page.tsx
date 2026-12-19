@@ -7,7 +7,7 @@ const PROVENANCE = [
   { id: "observed", label: "Obs.", name: "Observed", text: "Copied from Basketball-Reference as recorded: per-game lines, totals, advanced stats, awards, draft, height and weight. Missing values stay missing." },
   { id: "calculated", label: "Calc.", name: "Calculated", text: "A fixed formula over observed data: true shooting relative to the league, per-36 rates, team-pace adjustment, lineup-fit terms, roster value, seeding ratings." },
   { id: "estimated", label: "Est.", name: "Estimated", text: "Output of the attribute model: the 0–99 ratings and style tags. Every rating carries a confidence; low-confidence bars are hatched." },
-  { id: "subjective", label: "Subj.", name: "Subjective", text: "A judgement rule rather than a measurement, such as a recommended roster role." },
+  { id: "subjective", label: "Subj.", name: "Subjective", text: "A judgment rule rather than a measurement, such as a recommended roster role." },
 ];
 
 const COVERAGE: [string, string][] = [
@@ -99,15 +99,14 @@ export default function Methodology() {
 
       <h2 id="league" className="display mt-10 scroll-mt-6 text-[1.9rem]">The Daily Cup simulation</h2>
       <p className="mt-3">
-        Every 24 hours is a new knockout cup of up to 128 teams, drawn from a pool of about 750: real single-season teams
+        Every 24 hours is a new knockout cup of up to 128 teams, drawn from a pool of about 810: real single-season teams
         (that year&apos;s twelve players by minutes), each franchise&apos;s best of each decade, colleges&apos; NBA alumni, the 30
         all-time franchise rosters and the themed challenge rosters. Each day&apos;s field comes from one kind of team, with an Open Cup
-        every seventh day; a smaller field gives its top seeds byes. Seeds follow each team&apos;s strength (below), with a little seeded noise, so the same teams do not always meet. Each tie is a best-of-seven, because a single
-        game between good teams is close to a coin weighted 70&ndash;30 and a cup is seven of them in a row: the higher seed hosts games
-        one, two, five and seven, and every game is played under its host&apos;s era rules. The whole series is simulated; the game
-        on the floor is its last, the one that decided it, so whoever wins the game shown goes through. Each team&apos;s chance of
-        winning the cup is worked out exactly from the bracket, taking the chance of one team beating another over a series from
-        their two strengths (a single game strays about 13 points from what the strengths say, and the host is worth about 3). A day starts at 02:00 UTC: 9 pm Eastern in winter, 10 pm in summer.
+        every seventh day; a smaller field gives its top seeds byes. Seeds follow each team&apos;s strength (below), with a little seeded noise, so the same teams do not always meet. Each tie is one game, on the higher seed&apos;s
+        court and under its era&apos;s rules; whoever wins goes through. A single game between good teams is close to a coin weighted
+        70&ndash;30, and a cup is seven of them in a row, so favorites fall often: that is the nature of a knockout. Each team&apos;s chance of
+        winning the cup is worked out exactly from the bracket, taking the chance of one team beating another from
+        their two strengths (a single game strays about 12 points from what the strengths say, and the host is worth about 2). A day starts at 02:00 UTC: 9 pm Eastern in winter, 10 pm in summer.
       </p>
       <p className="mt-3">
         A roster entered from the Lab as a wildcard is private. There is no server, so it takes one seed&apos;s place in that browser
@@ -141,7 +140,7 @@ export default function Methodology() {
         much more or less of it the rules in force have than his own time had (a shooter of the 1980s takes more today, up to two and a
         half times as many); a player from before the three-point line takes none under any rules. A shot draws two free throws as
         often as he really got to the line. On the court, each five has a point man, its best playmaker among the guards, who brings
-        the ball up; a centre does not.
+        the ball up; a center does not.
       </p>
       <p className="mt-3">
         A game is sixteen three-minute stints, and before each a five is picked. Every man is owed a share of the team&apos;s 240
@@ -159,7 +158,7 @@ export default function Methodology() {
         anything late in a close game and the last basket, each given at least two seconds.
         Where the players stand, how they move and where a shot is drawn are illustration: the engine knows who shot, from what range,
         who passed and who rebounded, not where anyone stood. Positions are placed by fixed rules from the log, the same way every
-        time. The away team is drawn in its second colour when the two teams&apos; colours would be hard to tell apart.
+        time. The away team is drawn in its second color when the two teams&apos; colors would be hard to tell apart.
         The account is assembled by fixed rules from the log (overtime, a late go-ahead basket, a comeback
         from ten or more down, a decisive run, a wire-to-wire win, or one lopsided quarter, in that order of preference). Play clock times
         are spaced evenly across possessions; the engine does not model the shot clock.
@@ -171,8 +170,8 @@ export default function Methodology() {
         script checks that each starter on a real season team scores at about his real rate (shots are shared in proportion to usage rate), and that scores per era, home win rate (about 55%), margins (about 13 points), overtime rate and the spread of team
         records over a balanced schedule look like the NBA. It has been checked against real results in one way only, by replaying real
         seasons (see Forecasts below); a meeting of teams from different eras has no real result to check, which is why every simulated
-        number is still labelled &ldquo;Exhibition simulation · unvalidated model&rdquo;. Known gap: overtime is
-        rarer than in the NBA (about 3% against 6%), because end-of-game fouling and strategy are not modelled.
+        number is still labeled &ldquo;Exhibition simulation · unvalidated model&rdquo;. Known gap: overtime is
+        rarer than in the NBA (about 3% against 6%), because end-of-game fouling and strategy are not modeled.
       </p>
 
       <h2 id="forecast" className="display mt-10 scroll-mt-24 text-[1.9rem]">Forecasts</h2>
@@ -180,13 +179,12 @@ export default function Methodology() {
         A forecast is the engine itself run many times on one pairing. Before a game it is stated two ways. <em>This game</em> is 400
         simulated games on the home team&apos;s court under its era&apos;s rules, as the game will be played. <em>Neutral terms</em> splits
         the pairing evenly over both courts and both teams&apos; rule sets (1,600 games when the eras differ), because rules decide a
-        good deal: without a three-point line a modern team loses much of its edge. The best-of-seven figure is arithmetic on the
-        neutral number.
+        good deal: without a three-point line a modern team loses much of its edge.
       </p>
       <p className="mt-3">
         The win probability shown during a game starts from the forecast for that game and updates with the score and the time
         left. It assumes a lead is pulled back a little, because the engine helps the trailing side. A script checks that stated
-        chances come true about that often: of games given 70% before tip-off, the favourite won 69%, and no band at any point in a
+        chances come true about that often: of games given 70% before tip-off, the favorite won 69%, and no band at any point in a
         game was off by more than six points.
       </p>
       <p className="mt-3">
@@ -219,7 +217,7 @@ export default function Methodology() {
       <h2 className="display mt-10 text-[1.9rem]">Portraits</h2>
       <p className="mt-3">
         Portraits are free-licensed photos from Wikimedia Commons, matched to players through Wikidata. Each is cropped to the face and
-        printed in the team&apos;s colour. Where the photo is a weak picture of the right man (the face small, blurred or
+        printed in the team&apos;s color. Where the photo is a weak picture of the right man (the face small, blurred or
         turned to a profile, or the photo taken more than ten years after he retired), it is reduced to four flat tones: an abstract
         portrait, still made from his photo. A photo is left out when no face can be found, the face is tiny, or two players share
         the frame; those players are shown by their initials. A portrait is not tied to the season on the card: it is the one free photo that exists, whichever year it was

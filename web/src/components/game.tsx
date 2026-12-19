@@ -10,7 +10,7 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { ROUND_GAME, dayAt, findGame, gameSeconds, nickname, powerOf, powerText, statusOf, type Game, type League, type Tournament } from "@/lib/league";
 import { at, liveMs, momentAt, msAt, timeline, watchScale } from "@/lib/pace";
 import { OT_SECONDS, REGULATION_SECONDS, type GameEvent } from "@/lib/sim";
-import { STORY_LABEL, clockText, periodShort, seriesText, story } from "@/lib/story";
+import { STORY_LABEL, clockText, periodShort, story } from "@/lib/story";
 import { usePersistent } from "@/lib/store";
 import { seasonLabel } from "@/lib/types";
 import { winProb } from "@/lib/winprob";
@@ -218,7 +218,7 @@ function Scoreboard({ L, g, home, away, center, picked, ladder = false }: {
 function ForecastLine({ L, g }: { L: League; g: Game }) {
   const f = useMemo(() => forecast(L, g.home, g.away), [L, g.home, g.away]);
   const pc = (p: number) => `${Math.round(p * 100)}%`;
-  // everything is stated for the side favoured on neutral terms
+  // everything is stated for the side favored on neutral terms
   const homeFav = f.neutral.p >= 0.5;
   const fav = homeFav ? g.home : g.away;
   const of = (p: number) => (homeFav ? p : 1 - p);
@@ -228,8 +228,7 @@ function ForecastLine({ L, g }: { L: League; g: Game }) {
       <span className="label mr-2 text-[0.68rem] text-muted">Forecast</span>
       <span className="font-semibold">{nickname(L, fav)} {pc(of(f.scheduled.p))}</span> in this game, on the {nickname(L, g.home)}&apos; court{crossEra ? " and under their era\u2019s rules" : ""}.
       {" "}On neutral terms {pc(of(f.neutral.p))}
-      {crossEra && <> ({f.byRules.map((r) => `${pc(of(r.p))} under ${eraName(r.era).toLowerCase()} rules`).join(", ")})</>}
-      ; {pc(homeFav ? f.series : 1 - f.series)} over a best-of-seven.
+      {crossEra && <> ({f.byRules.map((r) => `${pc(of(r.p))} under ${eraName(r.era).toLowerCase()} rules`).join(", ")})</>}.
       <span className="mt-1 block text-[0.8rem] italic text-muted">
         The same pairing simulated {crossEra ? "1,600" : "800"} times. {crossEra
           ? "Within one era the model\u2019s standings track the real ones; across eras there is no record to check, so this is an estimate."
@@ -290,7 +289,7 @@ function Matchup({ L, g, picked, onPick, verb }: { L: League; g: Game; picked?: 
 
 /** The score as a broadcast bug on the court's top edge: away on the left, home on the right, the clock between. */
 export function ScoreBug({ L, g, home, away, center, picked }: { L: League; g: Game; home: number | null; away: number | null; center: React.ReactNode; picked?: string | null }) {
-  const kit = kits(L, g); // the swatch is the colour the side wears on the court
+  const kit = kits(L, g); // the swatch is the color the side wears on the court
   const side = (id: string, score: number | null, right: boolean) => {
     const t = L.teamById.get(id)!;
     return (
@@ -434,7 +433,7 @@ export function GameStage({ L, T, g, now, full = false, bare = false, onOpen, ex
         <div className="mt-5"><Matchup L={L} g={g} picked={picked} onPick={own ? undefined : (team) => pick(g.id, team)} /></div>
         <ForecastLine L={L} g={g} />
         <p className="mt-3 text-[0.88rem] italic text-muted">
-          {round}. {g.series ? "The tie is a best-of-seven, and this is the game that decides it. " : ""}{eraNote} {own ? "It plays here live" : "Pick a side before it tips off; it then plays here live"}, for about {Math.round((g.end - g.tip) / 60_000)} minutes.
+          {round}. {eraNote} {own ? "It plays here live" : "Pick a side before it tips off; it then plays here live"}, for about {Math.round((g.end - g.tip) / 60_000)} minutes.
         </p>
       </div>
     );
@@ -486,7 +485,6 @@ export function GameStage({ L, T, g, now, full = false, bare = false, onOpen, ex
           <>
             <div className="label text-[0.68rem] text-muted">Final{!sealed && g.result.overtimes ? ` · ${g.result.overtimes > 1 ? `${g.result.overtimes}OT` : "OT"}` : ""}</div>
             <div className="label text-[0.68rem] text-muted">{round}</div>
-            {g.series && <div className="label text-[0.68rem] text-muted">{sealed ? "The deciding game of seven" : `Series ${seriesText(g)}`}</div>}
           </>
         } />
       )}

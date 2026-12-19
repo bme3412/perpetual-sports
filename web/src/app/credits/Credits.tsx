@@ -5,7 +5,7 @@ import { Loading } from "@/components/ui";
 import { creditName, useFaces } from "@/lib/faces";
 import { useUniverse } from "@/lib/store";
 
-/** Every portrait in the app, with the author and licence its use depends on. */
+/** Every portrait in the app, with the author and license its use depends on. */
 export function Credits() {
   const { U } = useUniverse();
   const faces = useFaces();
@@ -24,10 +24,14 @@ export function Credits() {
       <h1 className="display mt-2 text-[2.6rem] md:text-[3.6rem]">Who took the portraits</h1>
       <p className="mt-4 max-w-3xl text-[1.08rem] leading-relaxed text-ink-2">
         The {rows.length.toLocaleString()} portraits come from Wikimedia Commons, where each is in the public domain or under a Creative
-        Commons licence. Every photo has been cropped to the face, converted to grayscale and tinted. The altered versions are offered under
-        the same licence as their originals. A weak photo is reduced to four flat tones. A player
+        Commons license. Every photo has been cropped to the face, converted to grayscale and tinted. The altered versions are offered under
+        the same license as their originals. A weak photo is reduced to four flat tones. A player
         with no usable free photo is shown by an abstract cut of his NBA.com headshot, which is not free and is not listed here, or by
         his initials.
+      </p>
+      <p className="mt-3 max-w-3xl text-[1.08rem] leading-relaxed text-ink-2">
+        The large pictures on a team&apos;s feature page are not photographs. They are illustrations made with an AI image model, and
+        each is labeled where it appears.
       </p>
       <ul className="mt-8 grid grid-cols-1 gap-x-8 md:grid-cols-2">
         {rows.map(({ pid, name, c }) => (

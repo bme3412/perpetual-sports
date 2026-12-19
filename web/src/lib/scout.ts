@@ -67,8 +67,8 @@ export interface RotationLine {
 export interface Sheet {
   /** what the team is, under its name */
   subtitle: string;
-  /** three things to know at a glance: its offence, its defence and its most marked trait */
-  glance: { icon: "offence" | "defence" | "trait"; title: string; sub: string }[];
+  /** three things to know at a glance: its offense, its defense and its most marked trait */
+  glance: { icon: "offense" | "defense" | "trait"; title: string; sub: string }[];
   takeaways: { strength: string; question: string; risk: string };
   /** the starting five as it sets up: who has the ball (a slot, 0 = PG) and the two men it goes to */
   look: { names: string[]; from: number; to: number[] };
@@ -256,7 +256,7 @@ function sheetOf(
   const p = powerOf(base, t);
   const dim = (k: AttrKey) => x.dims.find((d) => d.key === k)!;
   const sims = order.map((o) => o.sim).filter((s): s is NonNullable<typeof s> => !!s);
-  // where its scoring and its defence rank among the pool's measured games; a Lab roster has none, so its ratings stand in
+  // where its scoring and its defense rank among the pool's measured games; a Lab roster has none, so its ratings stand in
   const offRank = sim ? 1 + sims.filter((s) => s.off > sim.off + 1e-9).length : Math.round((dim("sco").rank + dim("sho").rank) / 2);
   const defRank = sim ? 1 + sims.filter((s) => s.def < sim.def - 1e-9).length : Math.round((dim("def").rank + dim("rim").rank) / 2);
   const per100 = (v: number) => `${v < 0 ? "−" : "+"}${Math.abs(v).toFixed(1)}`;
@@ -264,9 +264,9 @@ function sheetOf(
   // ---- at a glance
   const three = sim ? Math.round(sim.tpr * 100) : null;
   const glance: Sheet["glance"] = [
-    { icon: "offence", title: `${grade(offRank, n)} offence`,
+    { icon: "offense", title: `${grade(offRank, n)} offense`,
       sub: sim ? `${per100(sim.off)} points per 100 possessions on an average game, ${ordinal(offRank)} of ${n}${three != null ? (three >= 30 ? "; lives on the three" : three < 8 ? "; all of it inside the arc" : "") : ""}` : `Scoring ${ordinal(dim("sco").rank)}, shooting ${ordinal(dim("sho").rank)} of ${n}` },
-    { icon: "defence", title: `${grade(defRank, n)} defence`,
+    { icon: "defense", title: `${grade(defRank, n)} defense`,
       sub: `${sim ? `Gives up ${per100(sim.def)} per 100 on an average game, ${ordinal(defRank)} best` : `Defense ${ordinal(dim("def").rank)} of ${n}`}; ${dim("rim").rank < dim("def").rank ? "protects the rim first" : "starts on the ball"}` },
   ];
   const home = sim?.home ?? null;
@@ -337,7 +337,7 @@ function sheetOf(
     : home != null && home >= 4 ? "A team of its time."
     : real && p >= 4 ? "A good team in fast company."
     : p < 3 ? "Honest, and outgunned."
-    : offRank < defRank ? "The offence carries it." : "The defence carries it.";
+    : offRank < defRank ? "The offense carries it." : "The defense carries it.";
   const def = dim("def"), rim = dim("rim"), reb = dim("reb");
   const reserves = x.rot.filter((r) => r.role === "reserve").slice(0, 3);
   const sections: Sheet["sections"] = [
@@ -388,15 +388,15 @@ function seasonSheet(base: League, t: LeagueTeam, r: RealSeason, roster: Stint[]
   const series = r.series ?? [];
   const last = series[series.length - 1];
 
-  // ---- honours that season
-  const honours = (s: Stint) => [
+  // ---- honors that season
+  const honors = (s: Stint) => [
     s.mvp ? "Most Valuable Player" : "", s.dpoy ? "Defensive Player of the Year" : "", s.smoy ? "Sixth Man of the Year" : "", s.roy ? "Rookie of the Year" : "",
     s.allNba ? `All-NBA ${s.allNba} team` : "", s.allDef ? `All-Defensive ${s.allDef} team` : "",
   ].filter(Boolean);
-  const honoured = roster.map((s) => ({ s, h: honours(s) })).filter((o) => o.h.length).sort((a, b) => b.h.length - a.h.length).slice(0, 3);
+  const honored = roster.map((s) => ({ s, h: honors(s) })).filter((o) => o.h.length).sort((a, b) => b.h.length - a.h.length).slice(0, 3);
   const stars = roster.filter((s) => s.allStar);
-  const honourLine = honoured.length
-    ? honoured.map((o) => `${o.s.player.name} was ${andList(o.h)}`).join("; ") + "."
+  const honorLine = honored.length
+    ? honored.map((o) => `${o.s.player.name} was ${andList(o.h)}`).join("; ") + "."
     : stars.length ? `${andList(stars.map((s) => s.player.name))} ${stars.length > 1 ? "were All-Stars" : "was an All-Star"}.` : "";
 
   // ---- the eight factors it has a rank for, best first
@@ -420,8 +420,8 @@ function seasonSheet(base: League, t: LeagueTeam, r: RealSeason, roster: Stint[]
     : champion ? `Champions, ${r.w}–${r.l}.`
     : rk.net === 1 && base.U.league.get(season)?.champion ? "The league's best team, and no title to show for it."
     : last?.round === "finals" && last.w < last.l ? `${r.w} wins, and beaten in the Finals${last.w === 3 ? " in seven" : ""}.`
-    : top3(rk.off) && rk.def != null && rk.def > N / 2 ? `The league's ${ordinal(rk.off!)} best offence, and its ${ordinal(rk.def)} best defence.`
-    : top3(rk.def) && rk.off != null && rk.off > N / 2 ? `They won with defence: ${ordinal(rk.def!)} at that end, ${ordinal(rk.off)} at the other.`
+    : top3(rk.off) && rk.def != null && rk.def > N / 2 ? `The league's ${ordinal(rk.off!)} best offense, and its ${ordinal(rk.def)} best defense.`
+    : top3(rk.def) && rk.off != null && rk.off > N / 2 ? `They won with defense: ${ordinal(rk.def!)} at that end, ${ordinal(rk.off)} at the other.`
     : r.playoffs ? `${r.w}–${r.l}, the ${ordinal(rk.net ?? rk.wins ?? 1)} best team of ${N}.`
     : `${r.w}–${r.l}, and home before the playoffs.`;
 
@@ -429,7 +429,7 @@ function seasonSheet(base: League, t: LeagueTeam, r: RealSeason, roster: Stint[]
     `The ${t.name} went ${r.w}–${r.l}, ${rk.wins === 1 ? `the best record of the league's ${N} teams` : `the ${ordinal(rk.wins ?? 1)} best record of ${N}`}, ` +
     `${champion ? "and won the championship" : r.playoffs ? "and made the playoffs" : "and missed the playoffs"}.` +
     (r.mov != null ? ` They ${r.mov >= 0 ? "outscored opponents" : "were outscored"} by ${Math.abs(r.mov).toFixed(1)} points a game${rk.net != null ? `, the ${rk.net === 1 ? "best" : `${ordinal(rk.net)} best`} margin in the league` : ""}.` : ""),
-    honourLine,
+    honorLine,
   ].filter(Boolean);
 
   const sections: Sheet["sections"] = [];
@@ -504,18 +504,18 @@ function seasonSheet(base: League, t: LeagueTeam, r: RealSeason, roster: Stint[]
   });
 
   const glance: Sheet["glance"] = [];
-  if (r.ortg != null && rk.off != null) glance.push({ icon: "offence", title: rk.off === 1 ? "The best offence" : `${ordinal(rk.off)} in offence`, sub: `${r.ortg.toFixed(1)} points per 100 possessions, of ${N} teams` });
-  if (r.drtg != null && rk.def != null) glance.push({ icon: "defence", title: rk.def === 1 ? "The best defence" : `${ordinal(rk.def)} in defence`, sub: `${r.drtg.toFixed(1)} allowed per 100 possessions, of ${N} teams` });
+  if (r.ortg != null && rk.off != null) glance.push({ icon: "offense", title: rk.off === 1 ? "The best offense" : `${ordinal(rk.off)} in offense`, sub: `${r.ortg.toFixed(1)} points per 100 possessions, of ${N} teams` });
+  if (r.drtg != null && rk.def != null) glance.push({ icon: "defense", title: rk.def === 1 ? "The best defense" : `${ordinal(rk.def)} in defense`, sub: `${r.drtg.toFixed(1)} allowed per 100 possessions, of ${N} teams` });
   glance.push(
     champion ? { icon: "trait", title: "Champions", sub: `${r.w}–${r.l}${r.mov != null ? `, ${Math.abs(r.mov).toFixed(1)} points a game ${r.mov >= 0 ? "better" : "worse"} than their opponents` : ""}` }
     : rk.pace != null && r.pace != null && rk.pace <= N * 0.2 ? { icon: "trait", title: "Played fast", sub: `${r.pace.toFixed(1)} possessions a game, ${of(rk.pace)}` }
     : rk.pace != null && r.pace != null && rk.pace > N * 0.8 ? { icon: "trait", title: "Played slow", sub: `${r.pace.toFixed(1)} possessions a game, ${of(rk.pace)}` }
     : { icon: "trait", title: r.playoffs ? "A playoff team" : "Out of the playoffs", sub: `${r.w}–${r.l}, the ${ordinal(rk.wins ?? 1)} best record of ${N}` },
   );
-  // the three takeaways, from every mark the record gives: its offence and defence as wholes, then the factors
+  // the three takeaways, from every mark the record gives: its offense and defense as wholes, then the factors
   const marks: { rank: number; fact: string; doubt: string }[] = [
-    ...(r.ortg != null && rk.off != null ? [{ rank: rk.off, fact: `Offence: ${r.ortg.toFixed(1)} points per 100 possessions, ${rk.off === 1 ? `the best of ${N}` : of(rk.off)}.`, doubt: "Could they score enough?" }] : []),
-    ...(r.drtg != null && rk.def != null ? [{ rank: rk.def, fact: `Defence: ${r.drtg.toFixed(1)} allowed per 100 possessions, ${rk.def === 1 ? `the best of ${N}` : of(rk.def)}.`, doubt: "Could they get stops?" }] : []),
+    ...(r.ortg != null && rk.off != null ? [{ rank: rk.off, fact: `Offense: ${r.ortg.toFixed(1)} points per 100 possessions, ${rk.off === 1 ? `the best of ${N}` : of(rk.off)}.`, doubt: "Could they score enough?" }] : []),
+    ...(r.drtg != null && rk.def != null ? [{ rank: rk.def, fact: `Defense: ${r.drtg.toFixed(1)} allowed per 100 possessions, ${rk.def === 1 ? `the best of ${N}` : of(rk.def)}.`, doubt: "Could they get stops?" }] : []),
     ...factors.map((k) => ({ rank: rk[k]!, fact: `${FACTOR[k].name}: ${clause(k)}, ${place(k)}.`, doubt: FACTOR[k].doubt })),
   ].sort((a, b) => a.rank - b.rank);
   const lowMark = marks[marks.length - 1], nextLow = marks[marks.length - 2];
@@ -527,17 +527,17 @@ function seasonSheet(base: League, t: LeagueTeam, r: RealSeason, roster: Stint[]
       : g?.road && g.home && g.road[0] / Math.max(1, g.road[0] + g.road[1]) < g.home[0] / Math.max(1, g.home[0] + g.home[1]) - 0.25 ? `The road: ${rec(g.road)} away, against ${rec(g.home)} at home.`
       : `Little else. Their next lowest mark: ${nextLow.fact.replace(/^./, (c) => c.toLowerCase())}`,
   } : undefined;
-  // who the offence ran through: the starter with the most assists, and the two other starters who scored most
+  // who the offense ran through: the starter with the most assists, and the two other starters who scored most
   const num0 = (v: number | null) => v ?? 0;
   const from = starters.map((s, i) => ({ s, i })).sort((a, b) => num0(b.s.apg) - num0(a.s.apg))[0].i;
   const to = starters.map((s, i) => ({ s, i })).filter((o) => o.i !== from).sort((a, b) => num0(b.s.ppg) - num0(a.s.ppg)).slice(0, 2).map((o) => o.i);
   const look = { names: starters.map(surname), from, to };
   const lookNote = `${surname(starters[from])} led the starters with ${one(starters[from].apg)} assists a game; ${andList(to.map((i) => `${surname(starters[i])} (${one(starters[i].ppg)} points)`))} were the scorers beside him.`;
-  const ends = rk.off != null && rk.def != null ? `: ${ordinal(rk.off)} in offence and ${ordinal(rk.def)} in defence of ${N} teams` : "";
+  const ends = rk.off != null && rk.def != null ? `: ${ordinal(rk.off)} in offense and ${ordinal(rk.def)} in defense of ${N} teams` : "";
   return {
     subtitle: `${r.w}–${r.l} · net rating ${powerText(r.net)}${champion ? " · champions" : r.playoffs ? "" : " · missed the playoffs"}`,
     headline, lead, sections, ...(glance.length === 3 ? { glance } : {}), ...(takeaways ? { takeaways } : {}),
-    ...(starters.length === 5 ? { look, lookTitle: "Who the offence ran through", lookNote } : {}),
+    ...(starters.length === 5 ? { look, lookTitle: "Who the offense ran through", lookNote } : {}),
     verdict: `${r.w}–${r.l}${champion ? ", champions" : last && last.w < last.l ? `, out in ${roundName(last) || "the playoffs"}` : ""}${ends}.`,
     series: `In the simulation, held to that record, they would win a best-of-seven against an average real team ${seriesChance(sim.p) > 0.99 ? "more than 99 times in 100" : `${Math.round(seriesChance(sim.p) * 100)}% of the time`}.`,
   };
@@ -585,9 +585,9 @@ function styleOf(order: LeagueTeam[], t: LeagueTeam, rot: RotationLine[]): strin
     const sims = order.map((x) => x.sim).filter((x): x is NonNullable<typeof x> => !!x);
     const hi = (f: (s: NonNullable<LeagueTeam["sim"]>) => number) => 1 + sims.filter((s) => f(s) > f(sim) + 1e-9).length;
     const lo = (f: (s: NonNullable<LeagueTeam["sim"]>) => number) => 1 + sims.filter((s) => f(s) < f(sim) - 1e-9).length;
-    const offence = hi((s) => s.off), defence = lo((s) => s.def);
-    const lean = offence <= defence - n * 0.15 ? "It wins with its offence" : defence <= offence - n * 0.15 ? "It wins with its defence" : offence <= n * 0.25 ? "It is strong at both ends" : "Neither end stands out";
-    out.push(`${lean}: possession for possession its offence ranks ${ordinal(offence)} of ${n} and its defence ${ordinal(defence)}. Its games average ${sim.pf.toFixed(1)}–${sim.pa.toFixed(1)}.`);
+    const offense = hi((s) => s.off), defense = lo((s) => s.def);
+    const lean = offense <= defense - n * 0.15 ? "It wins with its offense" : defense <= offense - n * 0.15 ? "It wins with its defense" : offense <= n * 0.25 ? "It is strong at both ends" : "Neither end stands out";
+    out.push(`${lean}: possession for possession its offense ranks ${ordinal(offense)} of ${n} and its defense ${ordinal(defense)}. Its games average ${sim.pf.toFixed(1)}–${sim.pa.toFixed(1)}.`);
     const three = Math.round(sim.tpr * 100), threeRank = hi((s) => s.tpr);
     out.push(
       (three < 8 ? "It hardly shoots the three" : three >= 32 ? "It lives on the three" : three >= 22 ? "It shoots its share of threes" : "It plays inside the arc more than out") +

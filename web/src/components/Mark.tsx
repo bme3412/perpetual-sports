@@ -4,7 +4,7 @@
 //   shape      what kind of team it is: a roundel for a real season, a block for a franchise's decade, a pennant
 //              for college alumni, a shield for an all-time roster, a hexagon for a themed one
 //   lettering  when it played: one face for each of the four rule eras
-//   colours    the team's own two
+//   colors    the team's own two
 //   text       its code as it was at the time (SEA for the 1990s SuperSonics, read off the roster's seasons), with
 //              the year or the decade under it when the mark is large enough to carry a second line
 import type { LeagueTeam } from "@/lib/leagueDef";
@@ -26,7 +26,7 @@ const FACE: Record<string, { font: string; scale: number; italic?: boolean }> = 
   freedom: { font: "var(--font-outfit), Arial, sans-serif", scale: 0.92 },
 };
 
-/** Relative luminance of a "#rrggbb" colour. */
+/** Relative luminance of a "#rrggbb" color. */
 function lum(hex: string): number {
   const h = hex.replace("#", "");
   const [r, g, b] = [0, 2, 4].map((i) => {
@@ -73,7 +73,7 @@ export function TeamMark({ team, size, label, className = "" }: { team: LeagueTe
   const sub = text.sub;
   const l1 = lum(team.c1), l2 = lum(team.c2);
   const fg = l1 > 0.3 ? "#17150f" : "#ffffff";
-  // the rim is the second colour, unless the two are too alike to tell apart
+  // the rim is the second color, unless the two are too alike to tell apart
   const ring = (Math.max(l1, l2) + 0.05) / (Math.min(l1, l2) + 0.05) >= 1.6 ? team.c2 : fg;
   const showSub = size >= 40 && !!sub && shape !== "pennant";
   const len = Math.max(2, main.length);

@@ -30,7 +30,7 @@ const RECENT_SHOTS = 7;
 /** The furthest the court runs ahead of the last clock tick it was given, in real ms. */
 const MAX_AHEAD_MS = 600;
 
-/** How far apart two colours are, 0 to about 440: the distance between them as RGB. */
+/** How far apart two colors are, 0 to about 440: the distance between them as RGB. */
 function apart(a: string, b: string): number {
   const rgb = (c: string) => {
     const h = c.replace("#", "");
@@ -41,8 +41,8 @@ function apart(a: string, b: string): number {
   return Math.hypot(x[0] - y[0], x[1] - y[1], x[2] - y[2]);
 }
 /**
- * The colour each side is drawn in, [home, away]. The home team wears its first colour; the away team wears its
- * own first colour unless the two would be hard to tell apart (two red teams), then its second, then plain ink.
+ * The color each side is drawn in, [home, away]. The home team wears its first color; the away team wears its
+ * own first color unless the two would be hard to tell apart (two red teams), then its second, then plain ink.
  */
 export function kits(L: League, g: Game): [string, string] {
   const H = L.teamById.get(g.home)!, A = L.teamById.get(g.away)!;

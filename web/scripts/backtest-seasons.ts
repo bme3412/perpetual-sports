@@ -63,7 +63,7 @@ for (const [season, teams] of [...bySeason].sort((a, b) => a[0] - b[0])) {
   }
 }
 
-/** correlation within seasons (each season centred on its own mean), so a league-wide shift cannot flatter it */
+/** correlation within seasons (each season centered on its own mean), so a league-wide shift cannot flatter it */
 const report = (label: string, xs: Row[]) => {
   const seasons = [...new Set(xs.map((x) => x.season))];
   const rp: number[] = [], sp: number[] = [], rn: number[] = [], sm: number[] = [];

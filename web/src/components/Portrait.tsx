@@ -2,7 +2,7 @@
 import { faceSrc, initials, useFaces } from "@/lib/faces";
 
 /**
- * A player's portrait printed in one ink: the grayscale photo screened over the team's colour, so photos of
+ * A player's portrait printed in one ink: the grayscale photo screened over the team's color, so photos of
  * every age and quality read as one set. A player with no usable photo gets his initials in the same ink.
  * `label` names the image for screen readers; leave it out where the player's name is written beside it.
  */

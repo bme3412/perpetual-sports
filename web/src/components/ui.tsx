@@ -74,7 +74,7 @@ const PROV_TEXT = {
   observed: "Observed: copied from the source (Basketball-Reference) as recorded.",
   calculated: "Calculated: a fixed formula applied to observed data.",
   estimated: "Estimated: output of the attribute model, with a confidence value.",
-  subjective: "Subjective: a judgement rule (e.g. recommended roles), not a measurement.",
+  subjective: "Subjective: a judgment rule (e.g. recommended roles), not a measurement.",
 } as const;
 
 export function Prov({ kind }: { kind: "observed" | "calculated" | "estimated" | "subjective" }) {
@@ -171,7 +171,7 @@ export function Accolades({ s }: { s: Stint }) {
   );
 }
 
-/** The ink a player-season is printed in: the franchise colour, or sepia for the archive era. */
+/** The ink a player-season is printed in: the franchise color, or sepia for the archive era. */
 const inkOf = (U: Universe, s: Stint) => (eraOf(s.season) === "archive" ? "#6b5537" : franchiseColor(U, s.fr));
 
 export function SeasonHead({ s, U, size = "md" }: { s: Stint; U: Universe; size?: "sm" | "md" | "lg" }) {

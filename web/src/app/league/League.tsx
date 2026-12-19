@@ -21,6 +21,8 @@ import { LineupCourt } from "@/components/Court";
 import { KIND_LABEL, TeamFacts, Versus, labLink } from "@/components/team";
 import { NumbersTable, PlayerCard, ScoutingReport } from "@/components/scout";
 import { ScoutSheet } from "@/components/scoutsheet";
+import { useTeamArt } from "@/lib/art";
+import { useWrittenReport } from "@/lib/reports";
 import { ordinal, scoutTeam } from "@/lib/scout";
 import { TIERS } from "@/components/climb";
 
@@ -148,8 +150,7 @@ function CupView({ L, T, now, today }: { L: LeagueT; T: Tournament; now: number;
           <div className="kicker">The Daily Cup · No. {cupNumber(T.day)}</div>
           <h1 className="display mt-2 text-[2.6rem] md:text-[3.8rem]">{T.theme.title}</h1>
           <p className="mt-2 max-w-2xl text-[1.05rem] text-ink-2">
-            {T.theme.blurb} {T.seeds.length} teams, knocked out tie by tie until a champion is crowned. Each tie is a best-of-seven; the game
-            on the floor is the one that decides it.
+            {T.theme.blurb} {T.seeds.length} teams, knocked out game by game until a champion is crowned.
           </p>
         </div>
         <div className="text-right">
@@ -264,6 +265,9 @@ function TeamView({ L, base, id, T, now }: { L: LeagueT; base: LeagueT; id: stri
   const router = useRouter();
   const t = L.teamById.get(id)!;
   const roster = L.rosters.get(id)!;
+  // a team set as a feature (components/feature.tsx) says what it is in its own hero
+  const art = useTeamArt(id), written = useWrittenReport(id, base.def.dataVersion);
+  const feature = !!art && !!written && !!t.real;
   const inField = T.seedOf.has(id);
   const ladder = useLadder(base, now);
   const order = useMemo(() => ladderOrder(base), [base]);
@@ -293,12 +297,12 @@ function TeamView({ L, base, id, T, now }: { L: LeagueT; base: LeagueT; id: stri
       <button type="button" onClick={() => (window.history.length > 1 ? router.back() : router.push("/league"))} className="label text-[0.7rem] text-muted hover:text-ink">← Back</button>
       <div className="mt-3 flex flex-wrap items-end justify-between gap-4">
         <div>
-          <div className="kicker">{KIND_LABEL[t.kind]}</div>
+          {!feature && <div className="kicker">{KIND_LABEL[t.kind]}</div>}
           <h1 className="display mt-2 text-[2.6rem] md:text-[3.8rem]" style={{ textDecoration: `underline ${t.c1}`, textUnderlineOffset: 10, textDecorationThickness: 4 }}>
             {t.name}
           </h1>
           {t.about && <p className="mt-3 max-w-[60ch] text-[1.02rem] leading-snug text-ink-2">{t.about}.</p>}
-          <div className="label mt-3 text-muted">
+          <div className={`label mt-3 text-muted ${feature ? "hidden" : ""}`}>
             Strength {powerText(powerOf(L, t))}
             {rank != null && <> · <Link href="/ladder" className="hover:text-accent">No. {rank} of {total} on the ladder{tier ? `, ${tier.name.toLowerCase()}` : ""}</Link>{own != null && <span className="text-accent"> · your team is No. {own}</span>}</>}
             {" "}· home court: {eraName(t.homeEra).toLowerCase()} rules{where ? ` · ${where}` : ""}
@@ -311,7 +315,7 @@ function TeamView({ L, base, id, T, now }: { L: LeagueT; base: LeagueT; id: stri
 
       {sc && <div className="mt-8 border border-rule"><ScoutSheet base={base} t={t} sc={sc} rung={rank} /></div>}
 
-      {sc && <ScoutingReport t={t} sc={sc} />}
+      {sc && !feature && <ScoutingReport t={t} sc={sc} />}
 
       {sc && (
         <>

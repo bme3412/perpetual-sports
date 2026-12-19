@@ -163,7 +163,7 @@ const KIND_PLURAL: Record<TeamKind, string> = { season: "real season teams", dec
 /**
  * What the team really did, as a row of figures under its name. A real season team has a record to show (observed:
  * wins, losses, net rating, the title); any other kind never played together, so it is described by what it is
- * made of: the seasons it draws on and the honours in them.
+ * made of: the seasons it draws on and the honors in them.
  */
 export function TeamFacts({ L, id }: { L: League; id: string }) {
   const t = L.teamById.get(id)!;
