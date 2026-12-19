@@ -44,7 +44,7 @@ export function noteBrief(s: Stint, U: Universe): string {
   add("From", p.nations.length ? p.nations.join(" / ") : null);
   add("Drafted", p.draft?.pick != null ? `${ord(p.draft.pick)} pick of ${p.draft.year}` : p.undrafted ? "undrafted" : null);
   add("His team", s.teamW != null && s.teamL != null ? `${s.teamW}–${s.teamL}${lg?.champion === s.team ? ", won the championship" : lg?.runnerUp === s.team ? ", lost the Finals" : ""}` : null);
-  add("Games", s.g != null ? `${s.g}${s.gs != null ? `, ${s.gs} started` : ""}${lg?.games ? ` (a ${lg.games}-game season)` : ""}` : null);
+  add("Games", s.g != null ? `${s.g}${s.gs != null ? `, ${s.gs} started` : ""}${lg?.games ? ` (of ${lg.games} in the season)` : ""}` : null);
   add("Per game", ([[s.mpg, "minutes"], [s.ppg, "points"], [s.rpg, "rebounds"], [s.apg, "assists"], [s.spg, "steals"], [s.bpg, "blocks"], [s.tov, "turnovers"]] as const)
     .filter(([v]) => v != null).map(([v, k]) => `${one(v)} ${k}`).join(", "));
   add("Shooting", [s.fgp != null ? `${pct(s.fgp)} from the field on ${one(s.fga)} shots a game` : "",

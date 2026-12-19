@@ -337,7 +337,7 @@ async function main() {
       } catch (e) {
         if (e instanceof Anthropic.AuthenticationError) throw e;
         if (e instanceof Anthropic.RateLimitError) failed.push(`${t.id}: rate limited, run again`);
-        else if (e instanceof Anthropic.APIError) failed.push(`${t.id}: API error ${e.status}`);
+        else if (e instanceof Anthropic.APIError) failed.push(`${t.id}: API error ${e.status} ${e.message.slice(0, 300)}`);
         else throw e;
       }
       // saved as it goes, so a run that stops can be picked up
