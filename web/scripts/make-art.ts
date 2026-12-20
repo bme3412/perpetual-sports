@@ -49,7 +49,7 @@ function prompts(t: LeagueTeam): { hero: string; closing: string; star: Stint } 
   const champion = roster.some((s) => s.ring);
   const hero =
     `A photorealistic editorial sports portrait for a magazine feature on the ${season} ${star.teamName} basketball team. ` +
-    `${star.player.name}, age ${star.age ?? "in his prime"}, as he looked in the ${season} season, seen from the chest up, in the team's game uniform in ${colors}, ` +
+    `${star.player.name}, age ${star.age ?? "in his prime"}, as he looked in the ${season} season, seen from the chest up, in the team's standard home game uniform of that season (the team's colors are ${colors}), ` +
     `looking up and away to the left with a calm, focused expression. Dramatic arena lighting from above, a dark blurred arena crowd behind him. ` +
     `Composition: the player fills the right half of a wide frame; the left half is dark, out of focus and empty, because a headline will be printed over it. ` +
     `No text, captions, lettering or watermark anywhere in the image.`;
@@ -102,8 +102,8 @@ async function main() {
         if (e instanceof OpenAI.AuthenticationError) throw e;
         // a refusal is the service's answer: the picture is left out and the page uses the portrait
         const code = e instanceof OpenAI.APIError ? `${e.status} ${e.code ?? ""} ${e.message}` : String(e);
-        delete entry[kind];
-        console.log(`${t.id} ${kind}: not made (${code.slice(0, 240)})`);
+        // a picture made before stays as it was
+        console.log(`${t.id} ${kind}: not made${entry[kind] ? ", the earlier one is kept" : ""} (${code.slice(0, 240)})`);
       }
     }
     file.teams[t.id] = entry;
