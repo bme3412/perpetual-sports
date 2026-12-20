@@ -3,8 +3,8 @@
 // scripts/smoke.ts fails if pool.json was built from different data.
 import { readFileSync, writeFileSync } from "node:fs";
 import { hydrate } from "../src/lib/data";
-import { anchorSeasonTeams } from "../src/lib/anchor";
-import { measurePower } from "../src/lib/power";
+import { anchorGames, anchorSeasonTeams } from "../src/lib/anchor";
+import { measurePower, powerGames } from "../src/lib/power";
 import { buildLeagueDef, fingerprint, type GameNote, type LeagueDef, type PlayoffSeries, type RealSeason, type SeasonGames } from "../src/lib/leagueDef";
 
 /**
@@ -157,6 +157,9 @@ function addSeasonFacts(def: LeagueDef, franchiseOf: Map<string, string>, nameOf
   return n;
 }
 
+/** How many games building this pool takes: a count, from the pool as it stands (the export is deterministic). */
+const simsOf = (def: LeagueDef) => ({ anchor: anchorGames(def.teams.filter((t) => t.edge != null).length), power: powerGames(def.teams.length) });
+
 const text = readFileSync(new URL("../public/data/universe.json", import.meta.url), "utf8");
 const t0 = performance.now();
 const U = hydrate(JSON.parse(text));
@@ -204,6 +207,7 @@ if (FACTS_ONLY) {
   const games = addGameFacts(def, franchiseOf, nameOf);
   console.log(`game facts: ${games.teams} real teams with their games and playoff series` + (games.skipped.length ? `; ${games.skipped.length} left out (the file disagrees with the record): ${games.skipped.slice(0, 6).join("; ")}` : ""));
   if (FACTS_ONLY) {
+    def.sims = simsOf(def);
     writeFileSync(new URL("../public/data/pool.json", import.meta.url), JSON.stringify(def) + "\n");
     console.log("pool.json: season facts refreshed; nothing simulated was touched");
     process.exit(0);
@@ -217,6 +221,7 @@ if (FACTS_ONLY) {
   console.log(`power: ${p.games.toLocaleString()} games on neutral terms; spread ${p.spread.toFixed(1)} points (sd); +${p.offset.toFixed(1)} to read against an average real team`);
   console.log(`  repeats across two halves of the schedule: power r=${p.reliability.power.toFixed(3)} · own-rules edge r=${p.reliability.home.toFixed(2)}\n  ${p.top.join(" · ")}`);
 }
+def.sims = simsOf(def);
 const out = JSON.stringify(def);
 writeFileSync(new URL("../public/data/pool.json", import.meta.url), out + "\n");
 const kinds: Record<string, number> = {};
