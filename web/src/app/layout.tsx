@@ -15,8 +15,8 @@ const anton = Anton({ variable: "--font-anton", subsets: ["latin"], weight: "400
 const outfit = Outfit({ variable: "--font-outfit", subsets: ["latin"], weight: ["800"] });
 
 export const metadata: Metadata = {
-  title: "Perpetual Sports — Historical NBA Roster Lab",
-  description: "Build, compare and stress-test fantasy rosters from every season of NBA history.",
+  title: "Perpetual Sports — The court that never goes dark",
+  description: "All of NBA history, playing live, right now. A new cup of the game's greatest teams every day, a ladder of every team by strength, and a lab to build a team of your own.",
 };
 
 export default function RootLayout({ children }: LayoutProps<"/">) {

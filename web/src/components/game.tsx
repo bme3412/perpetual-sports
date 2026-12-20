@@ -7,11 +7,11 @@
 // the margin line is its transport (drag it to seek). Win probability is kept to the game's own page.
 import Link from "next/link";
 import { useEffect, useMemo, useRef, useState } from "react";
-import { ROUND_GAME, dayAt, findGame, gameSeconds, nickname, powerOf, powerText, statusOf, type Game, type League, type Tournament } from "@/lib/league";
+import { ROUND_GAME, gameSeconds, nickname, powerOf, powerText, statusOf, type Game, type League, type Tournament } from "@/lib/league";
 import { at, liveMs, momentAt, msAt, timeline, watchScale } from "@/lib/pace";
 import { OT_SECONDS, REGULATION_SECONDS, type GameEvent } from "@/lib/sim";
 import { STORY_LABEL, clockText, periodShort, story } from "@/lib/story";
-import { usePersistent } from "@/lib/store";
+import { useCalls, usePicks, useWatched } from "@/lib/picks";
 import { seasonLabel } from "@/lib/types";
 import { winProb } from "@/lib/winprob";
 import { forecast, scheduledOdds } from "@/lib/forecast";
@@ -22,26 +22,6 @@ import { Showcase } from "@/components/stage";
 import { LiveBoxBar } from "@/components/livebox";
 import { landed } from "@/lib/choreo";
 import { featured, featuredAt } from "@/lib/feature";
-
-// ---------------------------------------------------------------- what this browser has watched and picked
-const NONE: string[] = [];
-const isIds = (v: unknown): v is string[] => Array.isArray(v) && v.every((x) => typeof x === "string");
-export function useWatched() {
-  const [ids, set] = usePersistent("rosterlab.watched.v2", NONE, isIds);
-  const mark = (id: string) => {
-    if (!ids.includes(id)) set([...ids, id].slice(-400));
-  };
-  return { ids, watched: (id: string) => ids.includes(id), mark };
-}
-
-type Picks = Record<string, string>; // game id -> the team id picked to win
-const NO_PICKS: Picks = {};
-const isPicks = (v: unknown): v is Picks => !!v && typeof v === "object" && !Array.isArray(v) && Object.values(v).every((x) => typeof x === "string");
-export function usePicks() {
-  const [picks, set] = usePersistent("rosterlab.picks.v2", NO_PICKS, isPicks);
-  const pick = (gameId: string, team: string) => set(Object.fromEntries([...Object.entries(picks).filter(([k]) => k !== gameId), [gameId, team]].slice(-400)));
-  return { picks, pick };
-}
 
 // ---------------------------------------------------------------- the flow line
 /** Step path of the margin (home - away) through the events up to game second `t`. y is up for the home team. */
@@ -313,22 +293,6 @@ export function ScoreBug({ L, g, home, away, center, picked }: { L: League; g: G
 /** Real ms a play card is given before the next one may replace it. */
 const CARD_MS = 2000;
 
-/** How this browser's picks have gone: games picked, watched and final. */
-function useTally(L: League, now: number, picks: Picks, watchedIds: string[]) {
-  const current = dayAt(L.def, now);
-  return useMemo(() => {
-    let right = 0, graded = 0;
-    for (const [id, team] of Object.entries(picks)) {
-      if (!watchedIds.includes(id)) continue;
-      const found = findGame(L, id, current);
-      if (!found) continue;
-      graded++;
-      if (found.g.winner === team) right++;
-    }
-    return { right, graded };
-  }, [L, current, picks, watchedIds]);
-}
-
 /**
  * One game, in whatever state the clock puts it:
  *   before tip-off  a countdown, the two starting fives, and a pick
@@ -353,7 +317,9 @@ export function GameStage({ L, T, g, now, full = false, bare = false, onOpen, ex
   const tl = useMemo(() => timeline(L, g), [L, g]);
   const store = useWatched();
   const { picks, pick } = usePicks();
-  const tally = useTally(L, now, picks, store.ids);
+  // this browser's record of picks (lib/picks.ts), settled in the masthead
+  const calls = useCalls();
+  const tally = { right: calls.w, graded: calls.w + calls.l };
   const [seen, setSeen] = useState(false); // exhibitions are not remembered between visits
   const [replay, setReplay] = useState<number | null>(exhibition || own?.autoplay ? 0 : null); // ms into the replay
   // the replay's transport: where it is, how fast it runs, and whether it is paused

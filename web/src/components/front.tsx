@@ -4,7 +4,7 @@
 // nothing here runs the simulator.
 import Link from "next/link";
 import { useMemo } from "react";
-import { ROUND_GAME, cup, cupNumber, nickname, powerText, standing, statusOf, teamPower, type Game, type League, type Tournament } from "@/lib/league";
+import { DAY_MS, ROUND_GAME, cup, cupNumber, nickname, powerText, standing, statusOf, teamPower, type Game, type League, type Tournament } from "@/lib/league";
 import { cupOdds, oddsText } from "@/lib/odds";
 import { feature, gameStats, type Feature, type PlayerLine } from "@/lib/recap";
 import { shortNames } from "@/lib/story";
@@ -25,8 +25,12 @@ export function FrontPage({ L, base, T, now }: { L: League; base: League; T: Tou
   if (!top) return null;
   const upcoming = T.games.filter((g) => statusOf(g, now) === "upcoming").slice(0, 4);
 
+  // the morning after: for the first third of a day, the cup just won leads the page
+  const morning = !!Y && now - T.start < DAY_MS / 3;
+
   return (
     <div className="mt-10 space-y-10">
+      {Y && morning && <Champion L={base} T={Y} lead />}
       <section className="grid grid-cols-1 gap-x-10 gap-y-8 border-t-2 border-ink pt-5 lg:grid-cols-12">
         <div className="lg:col-span-8">
           <TopStory L={L} g={top.g} f={top.f} today={top.g.day === T.day} />
@@ -54,7 +58,7 @@ export function FrontPage({ L, base, T, now }: { L: League; base: League; T: Tou
         <div className="lg:col-span-5"><StillAlive L={L} T={T} now={now} /></div>
       </section>
 
-      {Y && <Champion L={base} T={Y} />}
+      {Y && !morning && <Champion L={base} T={Y} />}
     </div>
   );
 }
@@ -238,7 +242,8 @@ function StillAlive({ L, T, now }: { L: League; T: Tournament; now: number }) {
   );
 }
 
-function Champion({ L, T }: { L: League; T: Tournament }) {
+/** `lead`: at the top of the page, the morning after, with how the final went (the line under its headline, which the score above already gives). */
+function Champion({ L, T, lead = false }: { L: League; T: Tournament; lead?: boolean }) {
   const id = T.champion;
   const t = L.teamById.get(id);
   const roster = L.rosters.get(id);
@@ -246,8 +251,9 @@ function Champion({ L, T }: { L: League; T: Tournament }) {
   const final = T.games[T.games.length - 1];
   const score = `${Math.max(final.homeScore, final.awayScore)}–${Math.min(final.homeScore, final.awayScore)}`;
   const short = shortNames(roster.slice(0, 5));
+  const how = lead ? feature(L, final, true) : null;
   return (
-    <section className="border-t border-ink pt-5">
+    <section className={lead ? "border-t-2 border-ink pt-5" : "border-t border-ink pt-5"}>
       <div className="flex flex-wrap items-baseline justify-between gap-3">
         <div>
           <div className="kicker">Yesterday&apos;s champions · cup No. {cupNumber(T.day)}, {T.theme.title}</div>
@@ -256,6 +262,7 @@ function Champion({ L, T }: { L: League; T: Tournament }) {
             The {T.seedOf.get(id)} seed. Beat the {nickname(L, final.loser)} {score} in the final.{" "}
             <Link href={`/league?g=${final.id}`} className="label text-[0.65rem] text-accent hover:underline">The final →</Link>
           </p>
+          {how && <p className="mt-2 max-w-3xl text-[1.02rem] leading-snug text-ink-2">{how.dek}</p>}
         </div>
       </div>
       {/* the five in one row on a phone too, named by last name */}

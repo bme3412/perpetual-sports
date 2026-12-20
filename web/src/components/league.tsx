@@ -1,7 +1,7 @@
 "use client";
 import Link from "next/link";
 import { RULE_SETS } from "@/lib/matchup";
-import { nickname, type Game, type League } from "@/lib/league";
+import { ROUNDS, entrants, finalOf, nickname, statusOf, type Game, type League, type Tournament } from "@/lib/league";
 import { gameStats, type PlayerLine, type TeamStats } from "@/lib/recap";
 import { seasonLabel } from "@/lib/types";
 import { TeamMark } from "./Mark";
@@ -44,6 +44,20 @@ export function Countdown({ to, now }: { to: number; now: number }) {
 
 /** A tip-off time in the reader's own time zone: "3:30 PM". Every game of a cup is within one day. */
 export const tipText = (tip: number) => new Date(tip).toLocaleTimeString(undefined, { hour: "numeric", minute: "2-digit" });
+
+/**
+ * Where a cup's day is heading: its Final, when it tips (in the reader's own time) and who is in it once the
+ * semifinals are over. Nothing once the Final has been played.
+ */
+export function FinalNote({ L, T, now }: { L: League; T: Tournament; now: number }) {
+  const f = finalOf(T);
+  const s = statusOf(f, now);
+  if (s === "final") return null;
+  const [a, b] = entrants(T, ROUNDS - 1, 0, now);
+  const who = a && b ? <>: the {nickname(L, a)} v the {nickname(L, b)}</> : null;
+  if (s === "live") return <>The Final is on{who}</>;
+  return <>The Final{who}{who ? "," : " tips"} at {tipText(f.tip)}, in <Countdown to={f.tip} now={now} /></>;
+}
 
 export function BoxScore({ L, g }: { L: League; g: Game }) {
   const S = gameStats(L, g);
