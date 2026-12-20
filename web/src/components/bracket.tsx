@@ -78,6 +78,8 @@ export function Bracket({ L, T, now }: { L: League; T: Tournament; now: number }
   const [whole, setWhole] = useState(false);
   const region = tab ?? auto;
   const box = useRef<HTMLDivElement>(null);
+  // on a phone the rounds are side by side, one to a screen, and slid between: open on the round being played
+  const rail = useRef<HTMLDivElement>(null);
 
   // When a game goes final while this is on screen, its winner slides from its cell into the next round.
   const finals = T.games.reduce((n, g) => n + (g.end <= now ? 1 : 0), 0);
@@ -138,6 +140,11 @@ export function Bracket({ L, T, now }: { L: League; T: Tournament; now: number }
   const lo = whole ? 0 : Math.max(0, Math.min(REGION_ROUNDS - 3, cur - 1));
   const shown = Array.from({ length: whole ? REGION_ROUNDS : 3 }, (_, i) => lo + i);
   const folded = Array.from({ length: lo }, (_, r) => r);
+  useEffect(() => {
+    const el = rail.current;
+    const at = el?.querySelector<HTMLElement>("[data-cur]");
+    if (el && at && el.scrollWidth > el.clientWidth) el.scrollLeft = at.offsetLeft - el.offsetLeft;
+  }, [region, cur, whole, T.day]);
   const regionGames = (r: number) => {
     const per = matchesIn(r) / 4;
     return T.rounds[r].slice(region * per, region * per + per).filter((g): g is Game => !!g);
@@ -148,22 +155,22 @@ export function Bracket({ L, T, now }: { L: League; T: Tournament; now: number }
       <div className="flex flex-wrap items-center gap-x-1 gap-y-1 border-b border-ink" role="tablist" aria-label="Bracket regions">
         {tabs.map((k) => (
           <button key={k} type="button" role="tab" aria-selected={region === k} onClick={() => setTab(k)}
-            className={`label px-3 py-2 text-[0.7rem] ${region === k ? "bg-ink text-paper" : "text-muted hover:text-ink"}`}>
-            {k === FINAL_FOUR ? "Final Four" : `${regionName(k)} region`}
+            className={`label px-2.5 py-2 text-[0.7rem] sm:px-3 ${region === k ? "bg-ink text-paper" : "text-muted hover:text-ink"}`}>
+            {k === FINAL_FOUR ? "Final Four" : <>{regionName(k)}<span className="max-sm:hidden"> region</span></>}
             {auto === k && focus && <span className={`ml-1.5 inline-block h-1.5 w-1.5 rounded-full ${live ? "animate-pulse bg-accent" : "bg-muted"}`} aria-label={live ? "live game here" : "next game here"} />}
           </button>
         ))}
       </div>
       <div className="mt-4 overflow-x-auto">
         {region === FINAL_FOUR ? (
-          <div className="grid min-w-[44rem] grid-cols-3 gap-x-5">
+          <div className="grid gap-x-3 max-sm:snap-x max-sm:snap-mandatory max-sm:auto-cols-[86%] max-sm:grid-flow-col max-sm:overflow-x-auto sm:min-w-[44rem] sm:grid-cols-3 sm:gap-x-5">
             {[ROUNDS - 2, ROUNDS - 1].map((r) => (
-              <div key={r} className="flex flex-col">
+              <div key={r} className="flex snap-start flex-col">
                 <div className="label mb-2 text-muted">{ROUND_NAMES[r]}</div>
                 <div className="flex flex-1 flex-col justify-around gap-6">{Array.from({ length: matchesIn(r) }, (_, m) => cell(r, m))}</div>
               </div>
             ))}
-            <div className="flex flex-col">
+            <div className="flex snap-start flex-col">
               <div className="label mb-2 text-muted">Champion</div>
               <div className="flex flex-1 flex-col justify-around">
                 <div className="border-2 border-ink p-4 text-center">
@@ -178,8 +185,8 @@ export function Bracket({ L, T, now }: { L: League; T: Tournament; now: number }
             {folded.length > 0 && (
               <div className="mb-5 space-y-2 border-b border-rule pb-4">
                 {folded.map((r) => (
-                  <div key={r} className="flex items-start gap-4">
-                    <span className="label w-28 shrink-0 pt-1.5 text-muted">{ROUND_NAMES[r]}</span>
+                  <div key={r} className="flex items-start gap-x-4 gap-y-1 max-sm:flex-col">
+                    <span className="label shrink-0 text-muted sm:w-28 sm:pt-1.5">{ROUND_NAMES[r]}</span>
                     <div className="flex flex-1 flex-wrap gap-1.5">
                       {regionGames(r).map((g) => {
                         const w = g.winner === g.home ? [g.home, g.homeScore, g.away, g.awayScore] as const : [g.away, g.awayScore, g.home, g.homeScore] as const;
@@ -195,11 +202,12 @@ export function Bracket({ L, T, now }: { L: League; T: Tournament; now: number }
                 ))}
               </div>
             )}
-            <div className={`grid gap-x-6 ${whole ? "min-w-[88rem] grid-cols-5" : "min-w-[46rem] grid-cols-3"}`}>
+            {/* on a phone: one round to a screen, the next one showing at the edge, slid sideways */}
+            <div ref={rail} className={`grid gap-x-3 max-sm:snap-x max-sm:snap-mandatory max-sm:auto-cols-[86%] max-sm:grid-flow-col max-sm:overflow-x-auto sm:gap-x-6 ${whole ? "sm:min-w-[88rem] sm:grid-cols-5" : "sm:min-w-[46rem] sm:grid-cols-3"}`}>
               {shown.map((r) => {
                 const per = matchesIn(r) / 4;
                 return (
-                  <div key={r} className="flex flex-col">
+                  <div key={r} data-cur={r === cur ? "" : undefined} className="flex snap-start flex-col">
                     <div className={`label mb-2 ${r === cur ? "text-ink" : "text-muted"}`}>
                       {ROUND_NAMES[r]}
                       {r === cur && <span className="ml-2 text-accent">{live && auto === region ? "on the floor" : "up next"}</span>}

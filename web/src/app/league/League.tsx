@@ -1,7 +1,7 @@
 "use client";
 import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
-import { useMemo } from "react";
+import { useMemo, useState } from "react";
 import {
   HISTORY_DAYS, ROUND_GAME, ROUND_NAMES, champions, championAt, cup, cupNumber, cupRecords, findGame, finish, matchupKnown, nickname, standing, statusOf,
   teamBox, teamGames, wildcardSlot, type League as LeagueT, type Tournament,
@@ -142,20 +142,22 @@ function CupView({ L, T, now, today }: { L: LeagueT; T: Tournament; now: number;
   const played = T.games.filter((g) => g.end <= now).length;
   // each team's chance of winning the cup from here (lib/odds.ts): recomputed when a tie finishes
   const odds = useMemo(() => cupOdds(L, T, now), [L, T, played]); // eslint-disable-line react-hooks/exhaustive-deps
+  // a field of 128 is a long way to scroll on a phone: the top seeds are shown and the rest opens on a tap
+  const [wholeField, setWholeField] = useState(false);
   return (
-    <div className="pt-10">
+    <div className="pt-6 md:pt-10">
       <div className="flex flex-wrap items-end justify-between gap-4">
         <div>
           <div className="kicker">The Daily Cup · No. {cupNumber(T.day)}</div>
-          <h1 className="display mt-2 text-[2.6rem] md:text-[3.8rem]">{T.theme.title}</h1>
+          <h1 className="display mt-2 text-[2.3rem] sm:text-[2.6rem] md:text-[3.8rem]">{T.theme.title}</h1>
           <p className="mt-2 max-w-2xl text-[1.05rem] text-ink-2">
             {T.theme.blurb} {T.seeds.length} teams, knocked out game by game until a champion is crowned.
           </p>
         </div>
-        <div className="text-right">
+        <div className="max-sm:w-full sm:text-right">
           <div className="label text-muted">{champ ? "Champions" : `${played} of ${T.games.length} games played`}</div>
           {champ && <div className="mt-1"><TeamTag L={L} id={champ} size="lg" /></div>}
-          <div className="mt-2 flex justify-end gap-4">
+          <div className="mt-2 flex gap-4 max-sm:justify-between sm:justify-end">
             {T.day > Math.max(0, today - HISTORY_DAYS) && <Link href={`/league?d=${T.day - 1}`} className="label text-[0.7rem] text-accent hover:underline">← No. {cupNumber(T.day - 1)}</Link>}
             {T.day < today && <Link href={T.day + 1 === today ? "/league" : `/league?d=${T.day + 1}`} className="label text-[0.7rem] text-accent hover:underline">{T.day + 1 === today ? "Today's cup" : `No. ${cupNumber(T.day + 1)}`} →</Link>}
           </div>
@@ -178,7 +180,7 @@ function CupView({ L, T, now, today }: { L: LeagueT; T: Tournament; now: number;
             {T.seeds.map((id, i) => {
               const s = standing(T, id, now);
               return (
-                <li key={id} className="flex break-inside-avoid items-center justify-between gap-2 border-b border-rule py-1">
+                <li key={id} className={`flex break-inside-avoid items-center justify-between gap-2 border-b border-rule py-1 ${i >= FIELD_SHORT && !wholeField ? "max-sm:hidden" : ""}`}>
                   <span className="flex min-w-0 items-center gap-2 whitespace-nowrap"><span className="num w-6 shrink-0 text-right text-xs text-muted">{i + 1}</span><TeamTag L={L} id={id} size="sm" /></span>
                   <span className={`label shrink-0 text-[0.68rem] ${s.state === "out" ? "text-muted" : "text-ink"}`}>
                     {s.state === "champion" ? "Champion" : s.state === "alive" ? `In · ${oddsText(odds.get(id)?.title ?? 0)}` : `Out · ${ROUND_NAMES[s.round].replace("Round of ", "R")}`}
@@ -187,6 +189,11 @@ function CupView({ L, T, now, today }: { L: LeagueT; T: Tournament; now: number;
               );
             })}
           </ol>
+          {T.seeds.length > FIELD_SHORT && (
+            <button type="button" aria-expanded={wholeField} onClick={() => setWholeField(!wholeField)} className="label mt-3 w-full border border-ink px-4 py-2.5 text-[0.75rem] hover:bg-wood sm:hidden">
+              {wholeField ? `Show the top ${FIELD_SHORT} seeds only` : `Show all ${T.seeds.length} teams`}
+            </button>
+          )}
         </div>
         <div className="lg:col-span-4">
           <h2 className="display text-[1.8rem]">Champions</h2>
@@ -202,6 +209,9 @@ function CupView({ L, T, now, today }: { L: LeagueT; T: Tournament; now: number;
     </div>
   );
 }
+
+/** how many of the field a phone shows before the rest is asked for */
+const FIELD_SHORT = 16;
 
 const CUP_RECORDS = [
   ["pts", "Points in a game"], ["reb", "Rebounds in a game"], ["ast", "Assists in a game"], ["tpm", "Threes in a game"],
@@ -221,13 +231,15 @@ function CupRecords({ L, now }: { L: LeagueT; now: number }) {
           const who = m.who ? L.U.stintById.get(m.who) : null;
           return (
             <tr key={k} className="border-b border-rule align-baseline">
-              <td className="label w-44 py-2 text-[0.68rem] text-muted">{label}</td>
-              <td className="num w-32 whitespace-nowrap py-2 text-[1.25rem] leading-none">{k === "margin" ? `+${m.v}` : k === "upset" ? `${m.v} seeds` : m.v}</td>
+              <td className="label w-[5.5rem] py-2 pr-2 text-[0.68rem] text-muted sm:w-44">{label}</td>
+              <td className="num whitespace-nowrap py-2 pr-3 text-[1.25rem] leading-none sm:w-32">{k === "margin" ? `+${m.v}` : k === "upset" ? `${m.v} seeds` : m.v}</td>
               <td className="py-2">
                 {who && <span className="font-semibold">{who.player.name} <span className="num text-[0.7rem] font-normal text-muted">{seasonLabel(who.season)}</span>, </span>}
                 the {nickname(L, m.team)} <span className="text-muted">v the {nickname(L, m.opp)}</span>
+                {/* on a phone the link sits under the line it belongs to, not in a column of its own */}
+                <Link href={`/league?g=${m.gameId}`} className="label mt-0.5 block text-[0.68rem] text-accent hover:underline sm:hidden">No. {cupNumber(m.day)} · game →</Link>
               </td>
-              <td className="py-2 text-right">
+              <td className="py-2 text-right max-sm:hidden">
                 <Link href={`/league?g=${m.gameId}`} className="label text-[0.68rem] text-muted hover:text-accent">No. {cupNumber(m.day)} · game →</Link>
               </td>
             </tr>
