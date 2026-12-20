@@ -67,7 +67,7 @@ export function Standings({ base, order, team, scout }: {
   const by = (key: SortKey) => { setSort((s) => (s.key === key ? { key, desc: !s.desc } : { key, desc: key !== "rung" })); reset(); };
 
   const head = (key: SortKey, label: string, title: string, align = "text-right") => (
-    <th scope="col" className={`py-1.5 pl-4 font-normal ${align}`} aria-sort={sort.key === key ? (sort.desc ? "descending" : "ascending") : undefined}>
+    <th scope="col" className={`py-1.5 pl-4 font-normal max-sm:hidden ${align}`} aria-sort={sort.key === key ? (sort.desc ? "descending" : "ascending") : undefined}>
       <button type="button" onClick={() => by(key)} title={title} className={`label text-[0.68rem] hover:text-accent ${sort.key === key ? "text-ink" : "text-muted"}`}>
         {label}{sort.key === key ? (sort.desc ? " ↓" : " ↑") : ""}
       </button>
@@ -88,7 +88,7 @@ export function Standings({ base, order, team, scout }: {
   const bar = (p: number, color: string) => {
     const at = (p - span.lo) / (span.hi - span.lo || 1);
     return (
-      <span className="relative inline-block h-2.5 w-28 bg-rule/60 align-middle" aria-hidden="true">
+      <span className="relative inline-block h-2.5 w-10 bg-rule/60 align-middle sm:w-28" aria-hidden="true">
         <span className="absolute inset-y-0" style={{ left: `${Math.min(at, zero) * 100}%`, width: `${Math.abs(at - zero) * 100}%`, background: p >= 0 ? color : "var(--muted)" }} />
         <span className="absolute inset-y-[-3px] w-px bg-ink" style={{ left: `${zero * 100}%` }} />
       </span>
@@ -97,17 +97,27 @@ export function Standings({ base, order, team, scout }: {
 
   return (
     <div>
-      <div className="flex flex-wrap items-end gap-x-4 gap-y-3">
-        <label className="min-w-[16rem] flex-1">
+      <div className="grid grid-cols-2 items-end gap-x-3 gap-y-3 sm:flex sm:flex-wrap sm:gap-x-4">
+        <label className="col-span-2 sm:min-w-[16rem] sm:flex-1">
           <span className="sr-only">Search the ladder for a team or a player</span>
           <input type="search" value={query} onChange={(e) => { setQuery(e.target.value); reset(); }} placeholder="Find a team or a player: ’96 Bulls, Duke, Jordan…"
             className="block w-full border border-ink bg-sheet px-3 py-2 text-[1rem] placeholder:text-muted" />
         </label>
-        <label className="flex items-center gap-2">
+        <label className="flex min-w-0 items-center gap-2">
           <span className="label text-[0.68rem] text-muted">Era</span>
-          <select value={era} onChange={(e) => { setEra(e.target.value); reset(); }} className="border border-ink bg-sheet px-2 py-2 text-[0.95rem]">
+          <select value={era} onChange={(e) => { setEra(e.target.value); reset(); }} className="min-w-0 border border-ink bg-sheet px-2 py-2 text-[0.95rem] max-sm:w-full">
             <option value="all">Every era</option>
             {RULE_SETS.map((r) => <option key={r.id} value={r.id}>{eraName(r.id)}</option>)}
+          </select>
+        </label>
+        {/* on a phone the columns that sort the table are folded under each team's name, so the order is chosen here */}
+        <label className="flex min-w-0 items-center gap-2 sm:hidden">
+          <span className="label text-[0.68rem] text-muted">Order</span>
+          <select value={sort.key} onChange={(e) => { const key = e.target.value as SortKey; setSort({ key, desc: key !== "rung" }); reset(); }} className="w-full min-w-0 border border-ink bg-sheet px-2 py-2 text-[0.95rem]">
+            <option value="rung">By rung</option>
+            <option value="win">Games won</option>
+            <option value="home">Own rules</option>
+            <option value="real">Real season</option>
           </select>
         </label>
       </div>
@@ -123,15 +133,21 @@ export function Standings({ base, order, team, scout }: {
         {hits ? ` matching “${query.trim()}”` : ""}{sort.key !== "rung" || sort.desc ? ", sorted by your column" : ", in rung order"}.
       </p>
 
-      <div className="mt-2 overflow-x-auto">
-        <table className="w-full min-w-[46rem] text-[0.95rem]">
+      {/* a phone has room for the rung, the team and its strength: the other figures go under the team's name */}
+      <div className="mt-2 sm:overflow-x-auto">
+        <table className="w-full text-[0.95rem] max-sm:table-fixed sm:min-w-[46rem]">
+          {/* the three columns a phone leaves out still count as columns (an opened row spans all six), so they are given no width there */}
+          <colgroup>
+            <col className="max-sm:w-10" /><col /><col className="max-sm:w-[6.6rem]" />
+            <col className="max-sm:w-0" /><col className="max-sm:w-0" /><col className="max-sm:w-0" />
+          </colgroup>
           <thead>
             <tr className="border-b border-ink text-left">
-              <th scope="col" className="w-[3.5rem] py-1.5 font-normal" aria-sort={sort.key === "rung" ? (sort.desc ? "descending" : "ascending") : undefined}>
+              <th scope="col" className="py-1.5 font-normal sm:w-[3.5rem]" aria-sort={sort.key === "rung" ? (sort.desc ? "descending" : "ascending") : undefined}>
                 <button type="button" onClick={() => by("rung")} title="The rung: every team in order of strength" className={`label text-[0.68rem] hover:text-accent ${sort.key === "rung" ? "text-ink" : "text-muted"}`}>Rung{sort.key === "rung" ? (sort.desc ? " ↓" : " ↑") : ""}</button>
               </th>
               <th scope="col" className="label py-1.5 text-[0.68rem] font-normal text-muted">Team</th>
-              <th scope="col" className="label py-1.5 pl-4 text-[0.68rem] font-normal text-muted" title="Points better than an average real NBA team, from its simulated games on neutral terms. The rung follows this.">Strength</th>
+              <th scope="col" className="label py-1.5 pl-2 text-[0.68rem] font-normal text-muted sm:pl-4" title="Points better than an average real NBA team, from its simulated games on neutral terms. The rung follows this.">Strength</th>
               {head("win", "Won", "The share of its measured games it won, against the whole pool")}
               {head("home", "Own rules", "What its own era's rules are worth to it, in points, against teams of other eras")}
               {head("real", "Real season", "A real team's record and net rating that season")}
@@ -145,20 +161,26 @@ export function Standings({ base, order, team, scout }: {
                 <Fragment key={r.t.id}>
                   {ownRow != null && r.rung === ownRow + 1 && you}
                   <tr className={`border-b border-rule ${isOpen ? "bg-sheet" : "hover:bg-sheet/70"}`}>
-                    <td className="num py-2 pl-2 text-[1.02rem]">{r.rung}</td>
+                    <td className="num py-2 pl-1 text-[1.02rem] sm:pl-2">{r.rung}</td>
                     <th scope="row" className="py-2 text-left font-normal">
-                      <button type="button" aria-expanded={isOpen} onClick={() => setOpen(isOpen ? null : r.t.id)} className="group text-left">
-                        <span className="group-hover:text-accent"><TeamTag L={base} id={r.t.id} size="sm" link={false} /></span>
-                        {hits?.get(r.t.id) && <span className="ml-2 text-[0.85rem] italic text-ink-2">with {hits.get(r.t.id)}</span>}
-                        <span className={`ml-2 inline-block text-muted transition-transform ${isOpen ? "rotate-90" : ""}`} aria-hidden="true">›</span>
+                      <button type="button" aria-expanded={isOpen} onClick={() => setOpen(isOpen ? null : r.t.id)} className="group text-left max-sm:block max-sm:w-full">
+                        <span className="max-sm:flex max-sm:items-center max-sm:gap-1.5">
+                          <span className="min-w-0 group-hover:text-accent"><TeamTag L={base} id={r.t.id} size="sm" link={false} /></span>
+                          <span className={`inline-block flex-none text-muted transition-transform sm:hidden ${isOpen ? "rotate-90" : ""}`} aria-hidden="true">›</span>
+                        </span>
+                        {hits?.get(r.t.id) && <span className="text-[0.85rem] italic text-ink-2 max-sm:block sm:ml-2">with {hits.get(r.t.id)}</span>}
+                        <span className={`ml-2 inline-block text-muted transition-transform max-sm:hidden ${isOpen ? "rotate-90" : ""}`} aria-hidden="true">›</span>
+                        <span className="label mt-1 block truncate text-[0.64rem] text-muted sm:hidden">
+                          {sim ? `Won ${Math.round(sim.win * 100)}%` : ""}{sim?.home != null ? ` · own rules ${powerText(sim.home)}` : ""}{r.t.real ? `${sim ? " · " : ""}${r.t.real.w}–${r.t.real.l}` : ""}
+                        </span>
                       </button>
                     </th>
-                    <td className="whitespace-nowrap py-2 pl-4">
+                    <td className="whitespace-nowrap py-2 pl-2 sm:pl-4">
                       <span className="num inline-block w-[3.4rem] font-semibold">{powerText(r.power)}</span>
                       {bar(r.power, r.t.c1)}
                     </td>
-                    <td className="num py-2 pl-4 text-right">{sim ? `${Math.round(sim.win * 100)}%` : <span className="text-muted">–</span>}</td>
-                    <td className="whitespace-nowrap py-2 pl-4 text-right">
+                    <td className="num py-2 pl-4 text-right max-sm:hidden">{sim ? `${Math.round(sim.win * 100)}%` : <span className="text-muted">–</span>}</td>
+                    <td className="whitespace-nowrap py-2 pl-4 text-right max-sm:hidden">
                       {sim?.home != null ? (
                         <>
                           <span className={`num ${Math.abs(sim.home) >= 1 ? "" : "text-muted"}`}>{powerText(sim.home)}</span>
@@ -169,11 +191,11 @@ export function Standings({ base, order, team, scout }: {
                         </>
                       ) : <span className="text-muted">–</span>}
                     </td>
-                    <td className="whitespace-nowrap py-2 pl-4 text-right text-[0.88rem]">
+                    <td className="whitespace-nowrap py-2 pl-4 text-right text-[0.88rem] max-sm:hidden">
                       {r.t.real ? <><span className="num">{r.t.real.w}–{r.t.real.l}</span> <span className="num text-muted">{powerText(r.t.real.net)}</span></> : <span className="text-muted">–</span>}
                     </td>
                   </tr>
-                  {isOpen && <tr><td colSpan={cols} className="pb-3"><div className="land">{scout(r.t.id)}</div></td></tr>}
+                  {isOpen && <tr><td colSpan={cols} className="pb-3"><div className="land max-sm:-mx-4">{scout(r.t.id)}</div></td></tr>}
                 </Fragment>
               );
             })}

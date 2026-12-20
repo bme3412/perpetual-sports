@@ -65,7 +65,7 @@ export function TeamPanel({ ladder, base, now, onLadder = false }: { ladder: Lad
           <div className="kicker">Your team · The Ladder</div>
           <h1 className="display mt-2 text-[2.2rem] leading-[1.02] md:text-[3.2rem]">{team.name}</h1>
         </div>
-        <dl className="flex gap-7 text-right">
+        <dl className="flex gap-7 sm:text-right">
           <div>
             <dt className="label text-[0.68rem] text-muted">Rank</dt>
             <dd className="num text-[2.2rem] leading-none">{rank}</dd>
@@ -159,7 +159,7 @@ export function MorningReport({ ladder, base, now, fresh, since, onLadder = fals
             {w}–{l} while you were away, <span className={rank < was ? "text-ok" : rank > was ? "text-bad" : ""}>{move}</span>.
           </h1>
         </div>
-        <dl className="flex gap-7 text-right">
+        <dl className="flex gap-7 sm:text-right">
           <div>
             <dt className="label text-[0.68rem] text-muted">Rank</dt>
             <dd className="num text-[2.2rem] leading-none"><CountUp key={`${was}-${rank}`} from={was} to={rank} ms={1400} /></dd>
@@ -178,12 +178,13 @@ export function MorningReport({ ladder, base, now, fresh, since, onLadder = fals
           const played = games.get(e.id);
           const st = played ? story(played.GL, played.g) : null;
           return (
-            <li key={e.id} className="land grid grid-cols-[auto_1fr_auto] items-center gap-x-5 gap-y-1 border-b border-rule py-3 md:grid-cols-[10.5rem_1fr_13rem_auto]" style={{ animationDelay: `${150 + i * 110}ms` }}>
+            <li key={e.id} className="land grid grid-cols-[1fr_auto] items-center gap-x-5 gap-y-1.5 border-b border-rule py-3 md:grid-cols-[10.5rem_1fr_13rem_auto]" style={{ animationDelay: `${150 + i * 110}ms` }}>
               <div className="flex items-baseline gap-2.5">
                 <span className={`label w-8 text-[0.72rem] ${e.won ? "text-ok" : "text-bad"}`}>{e.won ? "Won" : "Lost"}</span>
                 <span className="num text-[1.5rem] leading-none"><CountUp to={e.us} from={Math.max(0, e.us - 30)} />–<CountUp to={e.them} from={Math.max(0, e.them - 30)} /></span>
               </div>
-              <div className="min-w-0">
+              {/* on a phone the score and the replay link share a line and the story has the next one to itself */}
+              <div className="min-w-0 max-md:col-span-2 max-md:row-start-2">
                 {st && <p className="display text-[1.12rem] leading-[1.15]">{st.headline}.</p>}
                 <p className="mt-0.5 text-[0.9rem] text-muted">
                   {e.home ? "At home to" : "Away to"} the {nickname(base, e.opp)} · {moved(e)} · {dayText(e.t)}, {tipText(e.t)}
@@ -257,13 +258,13 @@ export function GameLog({ base, team, limit = 30 }: { base: League; team: Ladder
   if (!games.length) return <p className="italic text-muted">No games played yet.</p>;
   return (
     <div className="overflow-x-auto">
-      <table className="w-full min-w-[30rem] text-[0.95rem]">
+      <table className="w-full text-[0.95rem] sm:min-w-[30rem]">
         <tbody>
           {games.map((e) => (
             <tr key={e.id} className="border-b border-rule align-baseline">
-              <td className="label w-28 py-1.5 text-[0.68rem] text-muted">{dayText(e.t)} · {tipText(e.t)}</td>
+              <td className="label w-[4.2rem] py-1.5 pr-2 text-[0.68rem] text-muted sm:w-28">{dayText(e.t)}<span className="max-sm:hidden"> · </span><span className="max-sm:block">{tipText(e.t)}</span></td>
               <td className="py-1.5"><ResultLine base={base} e={e} />{e.kind === "called" && <span className="label ml-2 text-[0.68rem] text-muted">called</span>}{e.rec?.length ? <span className="label ml-2 bg-accent px-1 py-px text-[0.68rem] text-paper" title={e.rec.map((k) => RECORD_LABEL[k]).join(", ")}>team record</span> : null}</td>
-              <td className="py-1.5 text-right"><Link href={`/ladder?g=${e.id}`} className="label text-[0.68rem] text-accent hover:underline">Replay →</Link></td>
+              <td className="whitespace-nowrap py-1.5 pl-2 text-right"><Link href={`/ladder?g=${e.id}`} className="label text-[0.68rem] text-accent hover:underline">Replay →</Link></td>
             </tr>
           ))}
         </tbody>
@@ -295,8 +296,8 @@ export function RecordBook({ base, team }: { base: League; team: LadderState }) 
               const who = m.who ? base.U.stintById.get(m.who) : null;
               return (
                 <tr key={k} className="border-b border-rule align-baseline">
-                  <td className="label w-40 py-2 text-[0.68rem] text-muted">{RECORD_LABEL[k]}</td>
-                  <td className="num w-32 whitespace-nowrap py-2 text-[1.25rem] leading-none">{markValue(k, m.v)}</td>
+                  <td className="label w-[5.5rem] py-2 pr-2 text-[0.68rem] text-muted sm:w-40">{RECORD_LABEL[k]}</td>
+                  <td className="num whitespace-nowrap py-2 pr-3 text-[1.25rem] leading-none sm:w-32">{markValue(k, m.v)}</td>
                   <td className="py-2">
                     {who && <span className="font-semibold">{who.player.name} <span className="num text-[0.7rem] font-normal text-muted">{seasonLabel(who.season)}</span> </span>}
                     <span className="text-muted">v the {nickname(base, m.opp)}, {dayText(m.t)}</span>
@@ -320,7 +321,7 @@ export function RecordBook({ base, team }: { base: League; team: LadderState }) 
       </div>
       <div className="lg:col-span-6">
         <div className="overflow-x-auto">
-          <table className="w-full min-w-[26rem] text-[0.92rem]">
+          <table className="w-full text-[0.86rem] sm:min-w-[26rem] sm:text-[0.92rem]">
             <thead>
               <tr className="label border-b border-ink text-left text-[0.68rem] text-muted">
                 <th className="py-1 font-normal">In your team&apos;s games</th>
@@ -330,7 +331,7 @@ export function RecordBook({ base, team }: { base: League; team: LadderState }) 
             <tbody>
               {careers.map(({ s, c }) => (
                 <tr key={s!.id} className="border-b border-rule">
-                  <td className="py-1.5">{s!.player.name} <span className="num text-[0.7rem] text-muted">{seasonLabel(s!.season)}</span></td>
+                  <td className="py-1.5 pr-1">{s!.player.name} <span className="num text-[0.7rem] text-muted max-sm:hidden">{seasonLabel(s!.season)}</span></td>
                   <td className="num py-1.5 text-right text-muted">{c[0]}</td>
                   <td className="num py-1.5 text-right font-semibold">{c[1]}</td>
                   <td className="num py-1.5 text-right">{fmt.one(c[1] / c[0])}</td>
