@@ -86,7 +86,8 @@ export function Climb({ base, order, team, options, callsLeft, canCall, onCall, 
   return (
     <div className="grid grid-cols-1 gap-x-10 gap-y-8 lg:grid-cols-[minmax(0,26rem)_minmax(0,1fr)]">
       {/* ------------------------------------------------ the whole ladder */}
-      <div className="grid grid-cols-[minmax(0,1fr)_7rem_3rem] gap-x-2" style={{ height: STRIP_H }}>
+      {/* drawn STRIP_H tall; on a phone it is squeezed to a little over half that, so the rungs are not a screen away */}
+      <div className="grid h-[320px] grid-cols-[minmax(0,1fr)_5rem_3rem] gap-x-2 sm:h-[560px] sm:grid-cols-[minmax(0,1fr)_7rem_3rem]">
         <div className="relative">
           {bands.map((b) => (
             <div key={b.name} className="absolute inset-x-0 border-t border-ink pt-1.5 pr-1" style={{ top: pct(b.top), height: pct(b.bottom - b.top) }}>
@@ -154,28 +155,32 @@ export function Climb({ base, order, team, options, callsLeft, canCall, onCall, 
             return (
               <li key={r.t?.id ?? "you"} className={`border-b border-rule ${gap ? "border-t-2 border-t-ink" : ""} ${r.t ? "" : "bg-sheet"}`}
                 style={r.t ? undefined : { boxShadow: "inset 4px 0 0 var(--accent)" }}>
-                <div className="grid grid-cols-[3rem_minmax(0,1fr)_auto] items-center gap-x-3 py-2">
-                  <span className={`num pl-2 text-[1.05rem] ${r.t ? "" : "font-semibold text-accent"}`}>{r.rank}</span>
+                <div className="grid grid-cols-[2.6rem_minmax(0,1fr)_auto] items-center gap-x-2 py-2 sm:grid-cols-[3rem_minmax(0,1fr)_auto] sm:gap-x-3">
+                  <span className={`num pl-1 text-[1.05rem] sm:pl-2 ${r.t ? "" : "font-semibold text-accent"}`}>{r.rank}</span>
                   {r.t ? (
-                    <button type="button" aria-expanded={open === r.t.id} onClick={() => setOpen(open === r.t!.id ? null : r.t!.id)} className="group min-w-0 text-left">
-                      <span className="group-hover:text-accent"><TeamTag L={base} id={r.t.id} size="sm" link={false} /></span>
-                      <span className="label ml-2 text-[0.68rem] text-muted">{KIND[r.t.kind] ?? r.t.kind} · {powerText(powerOf(base, r.t))}</span>
-                      {with_.get(r.t.id) && <span className="ml-2 text-[0.85rem] italic text-ink-2">with {with_.get(r.t.id)}</span>}
-                      <span className={`ml-2 inline-block text-muted transition-transform ${open === r.t.id ? "rotate-90" : ""}`} aria-hidden="true">›</span>
+                    <button type="button" aria-expanded={open === r.t.id} onClick={() => setOpen(open === r.t!.id ? null : r.t!.id)} className="group min-w-0 text-left max-sm:block max-sm:w-full">
+                      {/* on a phone: the name on one line with its arrow, what it is on the next */}
+                      <span className="max-sm:flex max-sm:items-center max-sm:gap-1.5">
+                        <span className="min-w-0 group-hover:text-accent"><TeamTag L={base} id={r.t.id} size="sm" link={false} /></span>
+                        <span className={`inline-block flex-none text-muted transition-transform sm:hidden ${open === r.t.id ? "rotate-90" : ""}`} aria-hidden="true">›</span>
+                      </span>
+                      <span className="label text-[0.68rem] text-muted max-sm:mt-1 max-sm:block sm:ml-2">{KIND[r.t.kind] ?? r.t.kind} · {powerText(powerOf(base, r.t))}</span>
+                      {with_.get(r.t.id) && <span className="text-[0.85rem] italic text-ink-2 max-sm:block sm:ml-2">with {with_.get(r.t.id)}</span>}
+                      <span className={`ml-2 inline-block text-muted transition-transform max-sm:hidden ${open === r.t.id ? "rotate-90" : ""}`} aria-hidden="true">›</span>
                     </button>
                   ) : (
                     <span className="display text-[1.05rem] leading-none text-accent">
-                      {team!.name} <span className="label ml-1 text-[0.68rem]">your team · {team!.w}–{team!.l}{team!.streak > 1 ? ` · W${team!.streak}` : team!.streak < -1 ? ` · L${-team!.streak}` : ""}</span>
+                      {team!.name} <span className="label text-[0.68rem] max-sm:mt-1 max-sm:block sm:ml-1">your team · {team!.w}–{team!.l}{team!.streak > 1 ? ` · W${team!.streak}` : team!.streak < -1 ? ` · L${-team!.streak}` : ""}</span>
                     </span>
                   )}
                   {call ? (
                     <button type="button" disabled={!canCall} onClick={() => onCall(call.idx)} title={`Play at the ${nickname(base, call.team.id)} now. Win and you take this rung; lose and you fall as far as you reached.`}
-                      className={`label mr-1 px-2.5 py-1.5 text-[0.68rem] ${canCall ? "bg-ink text-paper hover:bg-accent" : "border border-rule text-muted"}`}>
+                      className={`label mr-1 px-2 py-1.5 text-[0.68rem] sm:px-2.5 ${canCall ? "bg-ink text-paper hover:bg-accent" : "border border-rule text-muted"}`}>
                       {call.label} · up {own! - call.rank}
                     </button>
                   ) : <span />}
                 </div>
-                {r.t && open === r.t.id && <div className="land mb-3">{scout(r.t.id)}</div>}
+                {r.t && open === r.t.id && <div className="land mb-3 max-sm:-mx-4">{scout(r.t.id)}</div>}
               </li>
             );
           })}

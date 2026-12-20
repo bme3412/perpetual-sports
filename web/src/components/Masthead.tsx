@@ -38,7 +38,7 @@ export function Masthead() {
         <Link href="/" className="group">
           <div className="display text-[2.1rem]">Perpetual Sports</div>
         </Link>
-        <div className="label text-muted text-right leading-relaxed">
+        <div className="label text-muted leading-relaxed sm:text-right">
           <Suspense fallback={null}><TeamChip /></Suspense>
           {U ? (
             <>
