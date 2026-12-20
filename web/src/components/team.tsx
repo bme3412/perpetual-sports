@@ -187,10 +187,10 @@ export function TeamFacts({ L, id }: { L: League; id: string }) {
     if (t.kind !== "season") facts.push({ big: "Never played", small: "This team is assembled, not a real one" });
   }
   return (
-    <dl className="flex flex-wrap gap-x-10 gap-y-4">
+    <dl className="grid grid-cols-2 gap-x-5 gap-y-4 sm:flex sm:flex-wrap sm:gap-x-10">
       {facts.map((f) => (
-        <div key={f.small}>
-          <dd className="display text-[1.9rem] leading-none md:text-[2.4rem]">{f.big}</dd>
+        <div key={f.small} className="min-w-0">
+          <dd className="display text-[1.6rem] leading-none sm:text-[1.9rem] md:text-[2.4rem]">{f.big}</dd>
           <dt className="label mt-1.5 max-w-[16rem] text-[0.68rem] leading-snug text-muted">{f.small}</dt>
         </div>
       ))}

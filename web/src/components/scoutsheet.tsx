@@ -9,6 +9,7 @@ import type { LeagueTeam, TeamKind } from "@/lib/leagueDef";
 import { useTeamArt } from "@/lib/art";
 import { useWrittenReport } from "@/lib/reports";
 import type { Scout } from "@/lib/scout";
+import { shortNames } from "@/lib/story";
 import { seasonLabel, type Stint } from "@/lib/types";
 import { TeamMark } from "./Mark";
 import { FeaturePage } from "./feature";
@@ -75,10 +76,11 @@ export function Look({ look, title = "Likely offensive look", note }: { look: Sc
 
 /**
  * `rung` is the team's place on the ladder, when it has one. `children` go under the write-up: what the page the
- * sheet sits on has to add (the viewer's own team against this one, links onward).
+ * sheet sits on has to add (the viewer's own team against this one, links onward). `page`: the sheet is on the
+ * team's own page, under its name, so on a phone the name is not set a second and third time.
  */
-export function ScoutSheet({ base, t, sc, rung, span, children }: {
-  base: League; t: LeagueTeam; sc: Scout; rung?: number | null;
+export function ScoutSheet({ base, t, sc, rung, span, page = false, children }: {
+  base: League; t: LeagueTeam; sc: Scout; rung?: number | null; page?: boolean;
   /** the lowest and highest strength on the ladder, for the bar in the strip */
   span?: { lo: number; hi: number };
   children?: React.ReactNode;
@@ -86,6 +88,9 @@ export function ScoutSheet({ base, t, sc, rung, span, children }: {
   const roster = base.rosters.get(t.id) ?? [];
   const starters = roster.slice(0, 5), bench = roster.slice(5);
   const sameSeason = roster.every((p) => p.season === roster[0]?.season);
+  // under a small portrait on a phone there is room for a last name, not a full one
+  const short = shortNames(roster);
+  const tag = (s: Stint) => <><span className="sm:hidden">{short.get(s.id)}</span><span className="max-sm:hidden">{s.player.name}</span></>;
   // a real team may have its report written out in prose (lib/reports.ts): the words replace the rule-written
   // ones; what the simulation makes of the team is still the rules' to say
   const written = useWrittenReport(t.id, base.def.dataVersion);
@@ -119,11 +124,11 @@ export function ScoutSheet({ base, t, sc, rung, span, children }: {
       {/* the strip: where it stands and how strong it is */}
       <div className="flex flex-wrap items-center gap-x-6 gap-y-2 bg-ink px-4 py-2.5 text-paper">
         {rung != null && rung > 0 && <span className="num text-[1.2rem]" title="Its rung on the ladder">{rung}</span>}
-        <span className="flex items-center gap-2 bg-paper px-2.5 py-1 text-ink"><TeamMark team={t} size={22} /><span className="display text-[1.05rem] leading-none">{t.short}</span></span>
+        <span className={`items-center gap-2 bg-paper px-2.5 py-1 text-ink ${page ? "hidden sm:flex" : "flex"}`}><TeamMark team={t} size={22} /><span className="display text-[1.05rem] leading-none">{t.short}</span></span>
         <span className="flex items-center gap-3" title="Points better than an average real NBA team">
           <span className="text-[0.95rem] text-paper/80">Strength</span>
           <span className="num text-[1.2rem] font-semibold">{powerText(p)}</span>
-          <span className="relative inline-block h-2.5 w-40 bg-paper/20" aria-hidden="true">
+          <span className="relative inline-block h-2.5 w-24 bg-paper/20 sm:w-40" aria-hidden="true">
             <span className="absolute inset-y-0" style={{ left: `${Math.min(at(p), at(0)) * 100}%`, width: `${Math.abs(at(p) - at(0)) * 100}%`, background: GOLD }} />
             <span className="absolute inset-y-[-3px] w-px bg-paper" style={{ left: `${at(0) * 100}%` }} />
           </span>
@@ -133,7 +138,7 @@ export function ScoutSheet({ base, t, sc, rung, span, children }: {
       <div className="grid grid-cols-1 gap-x-8 gap-y-8 p-4 md:p-6 xl:grid-cols-[minmax(0,1.45fr)_minmax(0,1fr)]">
         {/* ------------------------------------------------ the team and the write-up */}
         <div className="min-w-0">
-          <header className="flex items-center gap-4">
+          <header className={`items-center gap-4 ${page ? "hidden sm:flex" : "flex"}`}>
             <TeamMark team={t} size={84} label={t.name} />
             <div className="min-w-0">
               <div className="label text-[0.8rem] tracking-[0.14em] text-accent">{KIND_LABEL[t.kind]}</div>
@@ -142,27 +147,28 @@ export function ScoutSheet({ base, t, sc, rung, span, children }: {
             </div>
           </header>
 
-          <div className="mt-6 grid grid-cols-[4.2rem_minmax(0,1fr)] items-center gap-x-3 gap-y-4">
-            <div className="label border-b-2 border-accent pb-1 text-[0.75rem] leading-tight tracking-[0.14em]">Starting five</div>
+          {/* on a phone each label sits over its row, so the portraits have the whole width */}
+          <div className={`grid grid-cols-1 gap-y-2 sm:grid-cols-[4.2rem_minmax(0,1fr)] sm:items-center sm:gap-x-3 sm:gap-y-4 ${page ? "sm:mt-6" : "mt-6"}`}>
+            <div className="label border-b-2 border-accent pb-1 text-[0.75rem] leading-tight tracking-[0.14em] max-sm:w-fit">Starting five</div>
             <ol className="grid grid-cols-5 gap-2">
               {starters.map((s) => (
                 <li key={s.id} className="min-w-0 border border-rule bg-paper">
                   <div className="relative aspect-square w-full overflow-hidden"><Portrait pid={s.pid} name={s.player.name} color={t.c1} size={220} className="!h-full !w-full" /></div>
                   <div className="px-1 py-1.5 text-center">
-                    <div className="label truncate text-[0.74rem] leading-tight tracking-[0.06em] md:text-[0.86rem]">{s.player.name}</div>
-                    <div className="num mt-0.5 text-[0.68rem] text-ink-2">{s.pos ?? ""}{sameSeason ? "" : `${s.pos ? " · " : ""}${seasonLabel(s.season)}`}</div>
+                    <div className="label text-[0.72rem] leading-tight tracking-[0.04em] max-sm:break-words sm:truncate sm:text-[0.74rem] sm:tracking-[0.06em] md:text-[0.86rem]">{tag(s)}</div>
+                    <div className="num mt-0.5 text-[0.68rem] text-ink-2">{s.pos ?? ""}{!sameSeason && <><span className="max-sm:hidden">{s.pos ? " · " : ""}</span><span className="max-sm:block">{seasonLabel(s.season)}</span></>}</div>
                   </div>
                 </li>
               ))}
             </ol>
             {bench.length > 0 && (
               <>
-                <div className="label border-b-2 border-accent pb-1 text-[0.75rem] tracking-[0.14em]">Bench</div>
+                <div className="label border-b-2 border-accent pb-1 text-[0.75rem] tracking-[0.14em] max-sm:mt-3 max-sm:w-fit">Bench</div>
                 <ol className="grid grid-cols-4 gap-2 sm:grid-cols-7">
                   {bench.map((s) => (
                     <li key={s.id} className="min-w-0 border border-rule bg-paper">
                       <div className="relative aspect-square w-full overflow-hidden"><Portrait pid={s.pid} name={s.player.name} color={t.c1} size={120} className="!h-full !w-full" /></div>
-                      <div className="label truncate px-1 py-1 text-center text-[0.62rem] leading-tight tracking-[0.04em]">{s.player.name}</div>
+                      <div className="label truncate px-1 py-1 text-center text-[0.68rem] leading-tight tracking-[0.04em] sm:text-[0.62rem]">{tag(s)}</div>
                     </li>
                   ))}
                 </ol>
@@ -193,12 +199,15 @@ export function ScoutSheet({ base, t, sc, rung, span, children }: {
         <div className="min-w-0 space-y-5">
           <section className="border border-rule">
             <div className="-mt-px"><Tab>Team at a glance</Tab></div>
-            <div className="grid grid-cols-3 divide-x divide-rule px-2 py-4">
+            {/* three across where there is room; on a phone three rows, the mark beside the words */}
+            <div className="divide-y divide-rule px-4 py-1 sm:grid sm:grid-cols-3 sm:divide-x sm:divide-y-0 sm:px-2 sm:py-4">
               {sh.glance.map((g) => (
-                <div key={g.icon} className="px-2 text-center">
-                  <svg viewBox="0 0 26 24" className="mx-auto h-8 w-8" fill="none" stroke="var(--accent)" aria-hidden="true">{ICONS[g.icon]}</svg>
-                  <div className="label mt-2 text-[0.86rem] leading-tight tracking-[0.1em]">{g.title}</div>
-                  <p className="mt-1 text-[0.84rem] leading-snug text-ink-2">{g.sub}</p>
+                <div key={g.icon} className="flex items-start gap-3 py-3 sm:block sm:px-2 sm:py-0 sm:text-center">
+                  <svg viewBox="0 0 26 24" className="h-8 w-8 flex-none sm:mx-auto" fill="none" stroke="var(--accent)" aria-hidden="true">{ICONS[g.icon]}</svg>
+                  <div className="min-w-0">
+                    <div className="label text-[0.86rem] leading-tight tracking-[0.1em] sm:mt-2">{g.title}</div>
+                    <p className="mt-1 text-[0.92rem] leading-snug text-ink-2 sm:text-[0.84rem]">{g.sub}</p>
+                  </div>
                 </div>
               ))}
             </div>

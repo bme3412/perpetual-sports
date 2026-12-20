@@ -50,7 +50,7 @@ export function Masthead() {
           )}
         </div>
       </div>
-      <nav className="rule-heavy flex flex-wrap gap-x-8 gap-y-1.5 border-b border-rule py-2.5" aria-label="Primary">
+      <nav className="rule-heavy flex flex-wrap gap-x-5 gap-y-1.5 border-b sm:gap-x-8 border-rule py-2.5" aria-label="Primary">
         {NAV.map((n) => {
           const active = n.href === "/" ? path === "/" : path.startsWith(n.href);
           return (
