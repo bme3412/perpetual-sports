@@ -16,7 +16,7 @@ import { generate, rosterCompliance, explain, type GenerateInput } from "../src/
 import { decadeOf } from "../src/lib/types";
 import type { Stint } from "../src/lib/types";
 import { MIN_ROSTER, fingerprint, type LeagueDef } from "../src/lib/leagueDef";
-import { DAY_MS, GUEST_ID, ROUNDS, SLOTS, cup, cupRecords, dayAt, entrants, exhibition, floor, makeLeague, matchupKnown, nickname, themeOf, wildcardCup, wildcardSlot, withGuest } from "../src/lib/league";
+import { DAY_MS, GUEST_ID, ROUNDS, SLOTS, cup, cupRecords, dayAt, entrants, exhibition, floor, gamesIn, gamesPlayed, makeLeague, matchupKnown, nickname, themeOf, wildcardCup, wildcardSlot, withGuest } from "../src/lib/league";
 import {
   CALLS_PER_DAY, LIVE_MS, SCHEDULED_PER_DAY, bookOf, callGame, callOptions, callsLeft, isLadderState, ladderLeague, ladderOrder, liveGame, newTeam,
   replayGame, settle, slotAfter, slotEnd, slotTip, withRoster, type LadderState,
@@ -215,6 +215,13 @@ console.log(`anchors: BOS starters ${[...starters("franchise-bos")].join(", ")} 
       if (def.teams.filter((t) => t.kind === "franchise").some((t) => !T.seeds.includes(t.id))) fail(`${tag}: an all-time franchise is missing`);
     }
     if (T.games.length !== n - 1) fail(`${tag}: ${T.games.length} games for ${n} teams`);
+    if (gamesIn(def, day) !== T.games.length) fail(`${tag}: the tally expects ${gamesIn(def, day)} games, the cup has ${T.games.length}`);
+    // the running tally is the finished games of every cup so far, at any moment of the day
+    for (const at of [T.start, T.start + 1, T.games[0].end - 1, T.games[0].end, T.start + 0.4321 * DAY_MS, T.games[T.games.length - 1].end, T.start + DAY_MS - 1]) {
+      let want = 0;
+      for (let d = 0; d <= day; d++) want += cup(L, d).games.filter((g) => g.end <= at).length;
+      if (gamesPlayed(def, at) !== want) fail(`${tag}: the tally reads ${gamesPlayed(def, at)} at ${new Date(at).toISOString()}, ${want} games have finished`);
+    }
     const losers = new Set(T.games.map((g) => g.loser));
     if (losers.size !== n - 1 || losers.has(T.champion)) fail(`${tag}: ${losers.size} eliminated teams, champion ${T.champion}`);
     if (T.games[0].tip !== T.start || T.games[T.games.length - 1].end > T.start + DAY_MS || T.games[T.games.length - 1].round !== ROUNDS - 1) fail(`${tag}: the day does not open with a tip-off and close with the final`);

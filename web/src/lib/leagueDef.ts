@@ -147,6 +147,8 @@ export interface LeagueDef {
   dataVersion: string;
   epoch: string;
   teams: LeagueTeam[];
+  /** how many games were simulated to build the pool: fitting the anchors (lib/anchor.ts) and measuring strength (lib/power.ts) */
+  sims?: { anchor: number; power: number };
 }
 
 export function eraForSeason(season: number): string {

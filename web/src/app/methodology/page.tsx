@@ -1,4 +1,7 @@
+import { readFileSync } from "node:fs";
+import { join } from "node:path";
 import Link from "next/link";
+import type { LeagueDef } from "@/lib/leagueDef";
 
 export const metadata = { title: "Methodology — Perpetual Sports" };
 
@@ -18,7 +21,17 @@ const COVERAGE: [string, string][] = [
   ["Not ingested", "Playoff statistics, nationality and birthplace, shooting hand, injuries, transactions, Finals MVP"],
 ];
 
+/** How many games building the pool took (scripts/export-league.ts writes the count into pool.json). Read when the page is built. */
+function poolSims(): LeagueDef["sims"] {
+  try {
+    return (JSON.parse(readFileSync(join(process.cwd(), "public/data/pool.json"), "utf8")) as LeagueDef).sims;
+  } catch {
+    return undefined;
+  }
+}
+
 export default function Methodology() {
+  const sims = poolSims();
   return (
     <article className="max-w-3xl pt-10 text-[1.08rem] leading-relaxed">
       <div className="kicker">Methodology · attr-v3</div>
@@ -203,6 +216,21 @@ export default function Methodology() {
         teams matches its real net rating (points per 100 possessions, taken as points per game). The anchor is the part of a real
         team&apos;s results that individual ratings do not explain, such as fit, coaching and depth. It is calculated by simulation when the
         team pool is built. All-time, decade, college, themed and Lab rosters never played together, so they have none.
+      </p>
+
+      <h2 className="display mt-10 text-[1.9rem]">How many games it takes</h2>
+      <p className="mt-3">
+        {sims ? (
+          <>
+            Building the team pool took {(sims.anchor + sims.power).toLocaleString()} simulated games before a single cup tipped off:{" "}
+            {sims.anchor.toLocaleString()} to fit the real teams&apos; anchors and {sims.power.toLocaleString()} to measure every
+            team&apos;s strength.{" "}
+          </>
+        ) : null}
+        Those are played once, when the pool is built, and nobody watches them. The count at the top of every page is the other kind:
+        each Daily Cup game that has reached its final whistle since the first cup, which is the same number for everyone because the
+        cup runs on the clock. Forecasts and a Ladder team&apos;s own games are simulated in the browser that asks for them and are
+        not counted anywhere.
       </p>
 
       <h2 className="display mt-10 text-[1.9rem]">Shelves and card lines</h2>

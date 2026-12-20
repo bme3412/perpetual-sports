@@ -36,6 +36,9 @@ const OPPONENTS = 300;
 /** Games under each side's rules, against other eras, before `home` is given. */
 const MIN_CROSS = 200;
 
+/** Games simulated to measure a pool of `teams`. */
+export const powerGames = (teams: number) => teams * OPPONENTS * 4;
+
 export interface PowerReport {
   games: number;
   spread: number;
@@ -150,5 +153,5 @@ export function measurePower(def: LeagueDef, U: Universe): PowerReport {
   const mean = teams.reduce((s, t) => s + t.power!, 0) / teams.length;
   const spread = Math.sqrt(teams.reduce((s, t) => s + (t.power! - mean) ** 2, 0) / teams.length);
   const top = [...teams].sort((a, b) => b.power! - a.power!).slice(0, 8).map((t) => `${t.short} ${t.power! > 0 ? "+" : ""}${t.power}`);
-  return { games: teams.length * OPPONENTS * 4, spread, offset, reliability, top };
+  return { games: powerGames(teams.length), spread, offset, reliability, top };
 }

@@ -4,7 +4,7 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { loadLeagueDef } from "./data";
 import type { LeagueDef } from "./leagueDef";
-import { cup, dayAt, makeLeague, wildcardCup, withGuest, type League, type Tournament } from "./league";
+import { cup, dayAt, gamesPlayed, makeLeague, wildcardCup, withGuest, type League, type Tournament } from "./league";
 import { rosterFromShare } from "./resolveSlots";
 import { usePersistent, useUniverse } from "./store";
 
@@ -25,6 +25,27 @@ const isWildcard = (v: unknown): v is Wildcard | null =>
   v === null || (!!v && typeof v === "object" && Number.isInteger((v as Wildcard).day) && typeof (v as Wildcard).share === "string");
 export function useWildcard() {
   return usePersistent<Wildcard | null>("rosterlab.wildcard.v1", null, isWildcard);
+}
+
+/** The running count of cup games played since the first cup (lib/league.ts gamesPlayed): null until the pool has loaded. */
+export function useGamesPlayed(): number | null {
+  const [n, setN] = useState<number | null>(null);
+  useEffect(() => {
+    let live = true;
+    let t: ReturnType<typeof setInterval> | undefined;
+    loadLeagueDef().then((def) => {
+      if (!live) return;
+      const offset = clockOffset();
+      const tick = () => setN(gamesPlayed(def, Date.now() + offset));
+      tick();
+      t = setInterval(tick, 1000);
+    }, () => {});
+    return () => {
+      live = false;
+      clearInterval(t);
+    };
+  }, []);
+  return n;
 }
 
 export function useLeague() {

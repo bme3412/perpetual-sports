@@ -21,6 +21,9 @@ const ROUNDS = 4;
 const GAMES = 500; // per team per round: the margin's standard error is about 0.6 points
 const MAX_EDGE = 0.06;
 
+/** Games simulated to fit `teams` anchors: one measurement before the first step and one after each round. */
+export const anchorGames = (teams: number) => teams * GAMES * (ROUNDS + 1);
+
 export interface AnchorReport { anchored: number; unmatched: string[]; rmsBefore: number; rmsAfter: number; slope: number }
 
 /** `real`: team id ("S:1996:CHI") -> real net rating. Sets `edge` on every season team it covers, in place. */

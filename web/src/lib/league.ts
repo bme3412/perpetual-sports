@@ -74,6 +74,40 @@ export const dayStart = (def: LeagueDef, day: number) => Date.parse(def.epoch) +
 /** The cup in progress at `now` (0-based; before the epoch, day 0 is simply yet to start). */
 export const dayAt = (def: LeagueDef, now: number) => Math.max(0, Math.floor((now - Date.parse(def.epoch)) / DAY_MS));
 
+// ---------------------------------------------------------------- the tally
+/**
+ * How many games the cup of `day` has. A knockout of n teams is n − 1 games, and the size of a field is known
+ * without drawing it: a themed day takes every team of its kind that fits, and the Open Cup fills the bracket.
+ * So the count needs no cup built (scripts/smoke.ts holds it to the cups as played).
+ */
+export function gamesIn(def: LeagueDef, day: number): number {
+  const kind = themeOf(day).kind;
+  const n = kind ? def.teams.reduce((k, t) => k + (t.kind === kind && !t.guest ? 1 : 0), 0) : def.teams.length;
+  return Math.min(SLOTS, n) - 1;
+}
+
+/** Every cup game that has reached its final whistle by `now`, since the first cup. The same number in every browser. */
+export function gamesPlayed(def: LeagueDef, now: number): number {
+  const today = dayAt(def, now);
+  const perKind = new Map<number, number>(); // by day of the week: the rota repeats
+  const count = (day: number) => {
+    const k = day % 7;
+    let n = perKind.get(k);
+    if (n == null) perKind.set(k, (n = gamesIn(def, day)));
+    return n;
+  };
+  let total = 0;
+  for (let d = 0; d < today; d++) total += count(d);
+  // today's timetable, as build() lays it out
+  const n = count(today), slot = DAY_MS / n, start = dayStart(def, today), live = Math.min(MAX_LIVE_MS, slot - BREAK_MS);
+  for (let k = 0; k < n; k++) {
+    const tip = Math.round(start + k * slot);
+    if (Math.round(tip + live) > now) break;
+    total++;
+  }
+  return total;
+}
+
 // ---------------------------------------------------------------- games
 export interface Game {
   id: string; // `${day}-${round}-${match}` (an exhibition: `x-${seed}`)

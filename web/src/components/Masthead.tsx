@@ -4,6 +4,7 @@ import { usePathname, useSearchParams } from "next/navigation";
 import { Suspense, useEffect } from "react";
 import { useUniverse } from "@/lib/store";
 import { touchVisit, useLadderState } from "@/lib/useLadder";
+import { useGamesPlayed } from "@/lib/useLeague";
 
 const NAV = [
   { href: "/", label: "Home" },
@@ -28,6 +29,7 @@ function TeamChip() {
 export function Masthead() {
   const path = usePathname();
   const { U } = useUniverse();
+  const played = useGamesPlayed();
   // every page opened keeps the visit going (lib/useLadder.ts)
   useEffect(() => {
     touchVisit();
@@ -48,6 +50,10 @@ export function Masthead() {
           ) : (
             "Loading the archive…"
           )}
+          {/* the line is held open while the pool loads, so nothing moves when the count arrives */}
+          <Link href="/league" className="block tabular-nums hover:text-ink" title="Every Daily Cup game finished since the first cup">
+            {played != null ? `${played.toLocaleString()} cup games played` : "\u00a0"}
+          </Link>
         </div>
       </div>
       <nav className="rule-heavy flex flex-wrap gap-x-5 gap-y-1.5 border-b sm:gap-x-8 border-rule py-2.5" aria-label="Primary">
