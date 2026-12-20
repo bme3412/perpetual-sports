@@ -79,11 +79,11 @@ export function AwardRow({ s, ring = false, dark = false }: { s: Stint; ring?: b
 }
 
 /** The marks alone, small, to sit on the corner of a portrait. */
-export function AwardPips({ s, size = 18 }: { s: Stint; size?: number }) {
+export function AwardPips({ s, size = 18, className = "" }: { s: Stint; size?: number; className?: string }) {
   const list = awardsOf(s);
   if (!list.length) return null;
   return (
-    <span className="absolute bottom-0.5 left-0.5 flex gap-px drop-shadow-[0_1px_2px_rgba(0,0,0,0.7)]">
+    <span className={`absolute bottom-0.5 left-0.5 flex gap-px drop-shadow-[0_1px_2px_rgba(0,0,0,0.7)] ${className}`}>
       {list.map((a) => <AwardIcon key={a.key} k={a.key} rank={a.rank} size={size} title={a.label} />)}
     </span>
   );

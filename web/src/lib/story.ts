@@ -50,6 +50,18 @@ export function lastName(full: string): string {
   const parts = full.split(" ").filter((p) => !SUFFIX.test(p));
   return parts.length > 1 ? parts.slice(1).join(" ") : full;
 }
+/**
+ * A name for each player short enough to sit under a small portrait: the last name, with the first initial where
+ * two on the roster share one ("K. Williams").
+ */
+export function shortNames(roster: { id: string; player: { name: string } }[]): Map<string, string> {
+  const count = new Map<string, number>();
+  for (const s of roster) count.set(lastName(s.player.name), (count.get(lastName(s.player.name)) ?? 0) + 1);
+  return new Map(roster.map((s) => {
+    const l = lastName(s.player.name);
+    return [s.id, (count.get(l) ?? 0) > 1 && l !== s.player.name ? `${s.player.name[0]}. ${l}` : l];
+  }));
+}
 const hiLo = (a: number, b: number) => `${Math.max(a, b)}–${Math.min(a, b)}`;
 
 // ---------------------------------------------------------------- captions

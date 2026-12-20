@@ -4,6 +4,7 @@ import type { LeagueTeam } from "@/lib/leagueDef";
 import { COMPARE_KEYS } from "@/lib/matchup";
 import { usePlayerNote } from "@/lib/notes";
 import { ordinal, playerRead, type RotationLine, type Scout } from "@/lib/scout";
+import { shortNames } from "@/lib/story";
 import { ATTR_LABEL, heightLabel, seasonLabel, type AttrKey, type Stint } from "@/lib/types";
 import { Accolades, fmt } from "./ui";
 import { eraName } from "./league";
@@ -125,9 +126,10 @@ export function PlayerCard({ t, r, cup, compact = false }: { t: LeagueTeam; r: R
     : r.role === "reserve" ? `${r.min} min · in for ${r.covers.map(surname).join(", ") || "the starters"}`
     : "Out of the rotation";
   return (
-    <article className={`flex gap-4 border-t-[3px] bg-sheet p-3.5 ${r.role === "out" ? "opacity-75" : ""}`} style={{ borderTopColor: t.c1 }}>
-      <Portrait pid={s.pid} name={s.player.name} color={t.c1} size={compact ? 64 : 92} />
-      <div className="min-w-0 flex-1">
+    // on a phone the portrait sits beside the name alone and everything under it has the card's whole width
+    <article className={`grid grid-cols-[auto_minmax(0,1fr)] content-start gap-x-3 border-t-[3px] bg-sheet p-3.5 sm:gap-x-4 ${r.role === "out" ? "opacity-75" : ""}`} style={{ borderTopColor: t.c1 }}>
+      <Portrait pid={s.pid} name={s.player.name} color={t.c1} size={compact ? 64 : 92} className="max-sm:!h-16 max-sm:!w-16 sm:row-span-2" />
+      <div className="min-w-0">
         <div className="flex flex-wrap items-baseline justify-between gap-x-3">
           <h3 className="display text-[1.25rem] leading-tight">{s.player.name}</h3>
           <span className="label text-[0.65rem] text-muted">{role}</span>
@@ -136,7 +138,8 @@ export function PlayerCard({ t, r, cup, compact = false }: { t: LeagueTeam; r: R
           {s.pos ?? "–"} · {seasonLabel(s.season)} {s.teamName} · age {fmt.int(s.age)} · {heightLabel(s.player.ht)}{s.player.wt ? `, ${s.player.wt} lb` : ""}
         </div>
         <div className="mt-1"><Accolades s={s} /></div>
-
+      </div>
+      <div className="col-span-2 min-w-0 max-sm:mt-1 sm:col-span-1 sm:col-start-2">
         <div className="num mt-2 flex flex-wrap gap-x-4 gap-y-0.5 text-[0.85rem]">
           <span><b className="font-semibold">{one(s.ppg)}</b> pts</span>
           <span><b className="font-semibold">{one(s.rpg)}</b> reb</span>
@@ -196,13 +199,21 @@ export function NumbersTable({ rot, box }: { rot: RotationLine[]; box: Map<strin
     { h: "USG", title: "Usage rate with his own team", v: (s) => one(s.usg) }, { h: "BPM", title: "Box plus-minus", v: (s) => fmt.signed(s.bpm) },
     { h: "GRT", title: "Historical greatness of the season, 0 to 100", v: (s) => fmt.int(s.A.grt) },
   ];
+  // on a phone the table is wider than the screen: the names stay put while the figures slide under them, and a
+  // season every row shares is left out
+  const short = shortNames(rot.map((r) => r.s));
+  const oneSeason = rot.every((r) => r.s.season === rot[0]?.s.season);
+  const seasonCol = oneSeason ? "max-sm:hidden" : "";
+  const pinned = "sticky left-0 z-10 bg-paper max-sm:shadow-[6px_0_6px_-6px_rgba(23,21,15,0.25)]";
   return (
-    <div className="overflow-x-auto">
-      <table className="mt-3 w-full min-w-[46rem] text-[0.9rem]">
+    <div>
+      <p className="label mt-3 text-[0.65rem] text-muted sm:hidden">Slide the table sideways for every column →</p>
+      <div className="overflow-x-auto">
+      <table className="mt-1 w-full min-w-[40rem] text-[0.9rem] sm:mt-3 sm:min-w-[46rem]">
         <thead>
           <tr className="label border-b border-ink text-left text-[0.65rem] text-muted">
-            <th className="py-1 font-normal">Player</th>
-            <th className="py-1 font-normal">Season</th>
+            <th className={`py-1 font-normal ${pinned}`}>Player</th>
+            <th className={`py-1 font-normal ${seasonCol}`}>Season</th>
             <th className="py-1 text-right font-normal" title="Minutes a game in the simulator's rotation">MIN</th>
             <th className="py-1 text-right font-normal" title="Share of the team's shots in the simulator">Shots</th>
             {cols.map((c) => <th key={c.h} className="py-1 text-right font-normal" title={c.title}>{c.h}</th>)}
@@ -214,8 +225,8 @@ export function NumbersTable({ rot, box }: { rot: RotationLine[]; box: Map<strin
             const b = box.get(r.s.id);
             return (
               <tr key={r.s.id} className={`border-b ${i === 4 ? "border-b-ink" : "border-rule"} ${r.role === "out" ? "text-muted" : ""}`}>
-                <td className="py-1.5 pr-2">{r.s.player.name} <span className="label text-[0.62rem] text-muted">{r.s.pos ?? ""}</span></td>
-                <td className="num py-1.5 text-muted">{seasonLabel(r.s.season)}</td>
+                <td className={`whitespace-nowrap py-1.5 pr-3 ${pinned}`}><span className="sm:hidden">{short.get(r.s.id)}</span><span className="max-sm:hidden">{r.s.player.name}</span> <span className="label text-[0.62rem] text-muted">{r.s.pos ?? ""}</span></td>
+                <td className={`num py-1.5 text-muted ${seasonCol}`}>{seasonLabel(r.s.season)}</td>
                 <td className="num py-1.5 text-right">{r.min || "–"}</td>
                 <td className="num py-1.5 text-right">{r.min ? `${Math.round(r.shots * 100)}%` : "–"}</td>
                 {cols.map((c) => <td key={c.h} className="num py-1.5 text-right">{c.v(r.s)}</td>)}
@@ -225,6 +236,7 @@ export function NumbersTable({ rot, box }: { rot: RotationLine[]; box: Map<strin
           })}
         </tbody>
       </table>
+      </div>
       <p className="mt-2 text-[0.8rem] italic leading-snug text-muted">
         Box numbers are each player&apos;s real averages that season, with his own team. Minutes and shots are how the simulator plays this
         roster: each man&apos;s real minutes fitted to a team&apos;s 240, with anyone past the tenth man held for routs; shots go by usage. A game bends the plan: starters close a tight one and fouls sit a man down.

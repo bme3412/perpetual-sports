@@ -290,13 +290,13 @@ function TeamView({ L, base, id, T, now }: { L: LeagueT; base: LeagueT; id: stri
   const tier = rank == null ? null : TIERS.find((x) => rank <= x.to) ?? TIERS[TIERS.length - 1];
   const rot = sc?.rotation ?? [];
   return (
-    <div className="pt-10">
+    <div className="pt-6 md:pt-10">
       {/* a team is reached from the ladder, the bracket, a game: go back to wherever that was */}
       <button type="button" onClick={() => (window.history.length > 1 ? router.back() : router.push("/league"))} className="label text-[0.7rem] text-muted hover:text-ink">← Back</button>
       <div className="mt-3 flex flex-wrap items-end justify-between gap-4">
         <div>
           {!feature && <div className="kicker">{KIND_LABEL[t.kind]}</div>}
-          <h1 className="display mt-2 text-[2.6rem] md:text-[3.8rem]" style={{ textDecoration: `underline ${t.c1}`, textUnderlineOffset: 10, textDecorationThickness: 4 }}>
+          <h1 className="display mt-2 text-[2.1rem] sm:text-[2.6rem] md:text-[3.8rem]" style={{ textDecoration: `underline ${t.c1}`, textUnderlineOffset: 10, textDecorationThickness: 4 }}>
             {t.name}
           </h1>
           {t.about && <p className="mt-3 max-w-[60ch] text-[1.02rem] leading-snug text-ink-2">{t.about}.</p>}
@@ -311,7 +311,8 @@ function TeamView({ L, base, id, T, now }: { L: LeagueT; base: LeagueT; id: stri
 
       {!t.guest && <div className="mt-7"><TeamFacts L={L} id={id} /></div>}
 
-      {sc && <div className="mt-8 border border-rule"><ScoutSheet base={base} t={t} sc={sc} rung={rank} /></div>}
+      {/* on a phone the sheet runs to both edges of the screen, so its columns get the whole width */}
+      {sc && <div className="-mx-4 mt-8 border-y border-rule sm:mx-0 sm:border-x"><ScoutSheet base={base} t={t} sc={sc} rung={rank} page /></div>}
 
       {sc && !feature && <ScoutingReport t={t} sc={sc} />}
 
