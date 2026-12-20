@@ -16,7 +16,7 @@ import { seasonLabel } from "@/lib/types";
 import { Loading } from "@/components/ui";
 import { Bracket, GameCard } from "@/components/bracket";
 import { GameStage } from "@/components/game";
-import { Countdown, SimLabel, TeamTag, eraName, tipText } from "@/components/league";
+import { Countdown, FinalNote, SimLabel, TeamTag, eraName, tipText } from "@/components/league";
 import { LineupCourt } from "@/components/Court";
 import { KIND_LABEL, TeamFacts, Versus, labLink } from "@/components/team";
 import { NumbersTable, PlayerCard, ScoutingReport } from "@/components/scout";
@@ -156,6 +156,7 @@ function CupView({ L, T, now, today }: { L: LeagueT; T: Tournament; now: number;
         </div>
         <div className="max-sm:w-full sm:text-right">
           <div className="label text-muted">{champ ? "Champions" : `${played} of ${T.games.length} games played`}</div>
+          {!champ && T.day === today && <div className="mt-1 text-[0.95rem] text-ink-2"><FinalNote L={L} T={T} now={now} /></div>}
           {champ && <div className="mt-1"><TeamTag L={L} id={champ} size="lg" /></div>}
           <div className="mt-2 flex gap-4 max-sm:justify-between sm:justify-end">
             {T.day > Math.max(0, today - HISTORY_DAYS) && <Link href={`/league?d=${T.day - 1}`} className="label text-[0.7rem] text-accent hover:underline">← No. {cupNumber(T.day - 1)}</Link>}

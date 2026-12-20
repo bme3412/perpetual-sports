@@ -12,7 +12,7 @@ import { Break, Headline, Stakes } from "@/components/channel";
 import { LiveBoxBar } from "@/components/livebox";
 import { GameStage } from "@/components/game";
 import { TeamChip } from "@/components/ladder";
-import { Countdown, SimLabel } from "@/components/league";
+import { Countdown, FinalNote, SimLabel, tipText } from "@/components/league";
 import { FrontPage } from "@/components/front";
 
 export default function Home() {
@@ -62,9 +62,17 @@ export default function Home() {
           <div className="mt-1 text-[1.02rem] leading-snug">
             {champ ? <>{T.seeds.length} teams entered. One is left.</> : <>{T.seeds.length - played} of {T.seeds.length} teams left · {ROUND_NAMES[(live ?? next ?? last)?.round ?? 0]}</>}
           </div>
+          {/* where the day is heading */}
+          {!champ && <div className="mt-0.5 text-[0.9rem] leading-snug text-ink-2"><FinalNote L={L} T={T} now={now} /></div>}
         </Link>
         <TeamChip ladder={ladder} now={now} since={since} />
       </nav>
+
+      {/* what this is, for someone who has just arrived: under the court, so the game stays first */}
+      <p className="mt-5 max-w-3xl text-[1.05rem] leading-snug text-ink-2">
+        <span className="font-semibold text-ink">All of NBA history, playing live, right now.</span> A new cup of up to 128 teams tips off
+        every day at {tipText(T.start)}, one game after another around the clock, and crowns its champion before the next begins.
+      </p>
 
       <FrontPage L={L} base={base} T={T} now={now} />
 

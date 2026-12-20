@@ -27,6 +27,9 @@ export function useWildcard() {
   return usePersistent<Wildcard | null>("rosterlab.wildcard.v1", null, isWildcard);
 }
 
+/** The league clock: the real one, moved by `?now=` in development. */
+export const leagueNow = () => Date.now() + clockOffset();
+
 /** The running count of cup games played since the first cup (lib/league.ts gamesPlayed): null until the pool has loaded. */
 export function useGamesPlayed(): number | null {
   const [n, setN] = useState<number | null>(null);

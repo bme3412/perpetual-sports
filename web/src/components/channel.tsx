@@ -16,7 +16,8 @@ import { winProb } from "@/lib/winprob";
 import { landed } from "@/lib/choreo";
 import { CourtFloor } from "./floor";
 import { Arena, Showcase } from "./stage";
-import { ScoreBug, usePicks } from "./game";
+import { callsText, useCalls, usePicks } from "@/lib/picks";
+import { ScoreBug } from "./game";
 import { Countdown, tipText } from "./league";
 import { TeamMark } from "./Mark";
 import { KIND_LABEL } from "./team";
@@ -218,6 +219,7 @@ function Plate({ L, g, called, tip }: { L: League; g: Game; called: number; tip:
  */
 export function Stakes({ L, T, g, now }: { L: League; T: Tournament; g: Game; now: number }) {
   const { picks } = usePicks();
+  const calls = useCalls();
   const tl = useMemo(() => timeline(L, g), [L, g]);
   const ms = liveMs(tl, g, now);
   const t = at(tl, ms).t;
@@ -248,7 +250,7 @@ export function Stakes({ L, T, g, now }: { L: League; T: Tournament; g: Game; no
       </div>
       <div className={cell}>
         <dt className="label mr-2 inline text-[0.68rem] text-accent">Your pick</dt>
-        <dd className="inline">{picked ? <>{nickname(L, picked)} · <span className="num">{pct(picked)}</span></> : <span className="text-muted">none for this game</span>}</dd>
+        <dd className="inline">{picked ? <>{nickname(L, picked)} · <span className="num">{pct(picked)}</span></> : <span className="text-muted">none for this game</span>}{calls.w + calls.l > 0 && <span className="text-muted"> · your calls <span className="num">{callsText(calls)}</span></span>}</dd>
       </div>
     </dl>
   );

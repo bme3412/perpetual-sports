@@ -28,6 +28,7 @@ import { featured, featuredAt } from "../src/lib/feature";
 import { callLines, liveBox } from "../src/lib/call";
 import { buildIndex, search } from "../src/lib/search";
 import { moments } from "../src/lib/moments";
+import { callsText, settleCalls, type Calls } from "../src/lib/picks";
 import { ARC_R, COURT_DEPTH, HOOP, shotSpots } from "../src/lib/shots";
 import { winProb } from "../src/lib/winprob";
 import { bestOfSeven } from "../src/lib/forecast";
@@ -599,6 +600,27 @@ console.log(`anchors: BOS starters ${[...starters("franchise-bos")].join(", ")} 
   const gambler = run(middling, "Middling", 20, 3_600_000, true);
   report("middling, + calls (reach)", gambler);
   if (gambler.s.best < 50) fail(`ladder: a middling roster gambled its way to rank ${gambler.s.best}`);
+}
+
+// 10. the pick record (lib/picks.ts): graded once, in order, only for games that are over and were watched
+{
+  const def = JSON.parse(readFileSync(new URL("../public/data/pool.json", import.meta.url), "utf8")) as LeagueDef;
+  const L = makeLeague(def, U);
+  const T = cup(L, 2);
+  const [g0, g1, g2, g3] = T.games;
+  const empty: Calls = { w: 0, l: 0, streak: 0, best: 0, done: [] };
+  // right, right, wrong, and one for a team that is not in the game; the fourth game is not watched
+  const picks = { [g0.id]: g0.winner, [g1.id]: g1.winner, [g2.id]: g2.loser, [g3.id]: g3.winner, "2-0-9999": "nobody", [T.games[5].id]: g0.winner };
+  const watched = [g0.id, g1.id, g2.id, "2-0-9999", T.games[5].id];
+  const early = settleCalls(L, empty, picks, watched, g1.end - 1);
+  if (early.w !== 1 || early.l !== 0 || early.done.includes(g1.id)) fail(`picks: a game still on was graded (${early.w}-${early.l})`);
+  const late = settleCalls(L, early, picks, watched, T.start + DAY_MS);
+  if (late.w !== 2 || late.l !== 1 || late.streak !== -1 || late.best !== 2) fail(`picks: record ${late.w}-${late.l}, streak ${late.streak}, best ${late.best}`);
+  if (late.done.includes(g3.id)) fail("picks: an unwatched game was graded");
+  if (settleCalls(L, late, picks, watched, T.start + 2 * DAY_MS) !== late) fail("picks: settling twice changed the record");
+  const all = settleCalls(L, empty, picks, [...watched, g3.id], T.start + DAY_MS);
+  if (all.w !== 3 || all.l !== 1 || all.streak !== 1) fail(`picks: in order of play the record is 3-1 ending on a win, got ${all.w}-${all.l} streak ${all.streak}`);
+  console.log(`picks: ${callsText(late)} after three graded games`);
 }
 
 console.log(failures ? `\n${failures} failure(s)` : "\nall checks passed");
