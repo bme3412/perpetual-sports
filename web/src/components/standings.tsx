@@ -23,6 +23,8 @@ const KINDS: { id: TeamKind; label: string }[] = [
 const PAGE = 100;
 
 type SortKey = "rung" | "win" | "home" | "real";
+/** a row on a phone: the rung, the team, its strength */
+const ROW = "max-sm:grid max-sm:grid-cols-[2.5rem_minmax(0,1fr)_6.6rem] max-sm:items-center";
 interface Row { t: LeagueTeam; rung: number; power: number }
 
 export function Standings({ base, order, team, scout }: {
@@ -77,7 +79,7 @@ export function Standings({ base, order, team, scout }: {
   const ownRow = team && plain ? team.pos + 1 : null;
   const cols = 6;
   const you = team && (
-    <tr className="border-b border-rule bg-sheet" style={{ boxShadow: "inset 4px 0 0 var(--accent)" }}>
+    <tr className="border-b border-rule bg-sheet max-sm:grid max-sm:grid-cols-[2.5rem_minmax(0,1fr)] max-sm:items-center" style={{ boxShadow: "inset 4px 0 0 var(--accent)" }}>
       <td className="num py-2 pl-2 font-semibold text-accent">{team.pos + 1}</td>
       <td colSpan={cols - 1} className="py-2"><span className="display text-[1.05rem] text-accent">{team.name}</span> <span className="label ml-1 text-[0.68rem] text-accent">your team · {team.w}–{team.l}</span></td>
     </tr>
@@ -135,14 +137,11 @@ export function Standings({ base, order, team, scout }: {
 
       {/* a phone has room for the rung, the team and its strength: the other figures go under the team's name */}
       <div className="mt-2 sm:overflow-x-auto">
-        <table className="w-full text-[0.95rem] max-sm:table-fixed sm:min-w-[46rem]">
-          {/* the three columns a phone leaves out still count as columns (an opened row spans all six), so they are given no width there */}
-          <colgroup>
-            <col className="max-sm:w-10" /><col /><col className="max-sm:w-[6.6rem]" />
-            <col className="max-sm:w-0" /><col className="max-sm:w-0" /><col className="max-sm:w-0" />
-          </colgroup>
-          <thead>
-            <tr className="border-b border-ink text-left">
+        {/* on a phone the table is laid out as a grid of three columns, not by the table's own rules: browsers disagree
+            about the width of columns whose cells are all hidden, and an opened row spans all six */}
+        <table className="w-full text-[0.95rem] max-sm:block sm:min-w-[46rem]">
+          <thead className="max-sm:block">
+            <tr className={`border-b border-ink text-left ${ROW}`}>
               <th scope="col" className="py-1.5 font-normal sm:w-[3.5rem]" aria-sort={sort.key === "rung" ? (sort.desc ? "descending" : "ascending") : undefined}>
                 <button type="button" onClick={() => by("rung")} title="The rung: every team in order of strength" className={`label text-[0.68rem] hover:text-accent ${sort.key === "rung" ? "text-ink" : "text-muted"}`}>Rung{sort.key === "rung" ? (sort.desc ? " ↓" : " ↑") : ""}</button>
               </th>
@@ -153,14 +152,14 @@ export function Standings({ base, order, team, scout }: {
               {head("real", "Real season", "A real team's record and net rating that season")}
             </tr>
           </thead>
-          <tbody>
+          <tbody className="max-sm:block">
             {shown.slice(0, limit).map((r) => {
               const isOpen = open === r.t.id;
               const sim = r.t.sim;
               return (
                 <Fragment key={r.t.id}>
                   {ownRow != null && r.rung === ownRow + 1 && you}
-                  <tr className={`border-b border-rule ${isOpen ? "bg-sheet" : "hover:bg-sheet/70"}`}>
+                  <tr className={`border-b border-rule ${ROW} ${isOpen ? "bg-sheet" : "hover:bg-sheet/70"}`}>
                     <td className="num py-2 pl-1 text-[1.02rem] sm:pl-2">{r.rung}</td>
                     <th scope="row" className="py-2 text-left font-normal">
                       <button type="button" aria-expanded={isOpen} onClick={() => setOpen(isOpen ? null : r.t.id)} className="group text-left max-sm:block max-sm:w-full">
@@ -195,7 +194,7 @@ export function Standings({ base, order, team, scout }: {
                       {r.t.real ? <><span className="num">{r.t.real.w}–{r.t.real.l}</span> <span className="num text-muted">{powerText(r.t.real.net)}</span></> : <span className="text-muted">–</span>}
                     </td>
                   </tr>
-                  {isOpen && <tr><td colSpan={cols} className="pb-3"><div className="land max-sm:-mx-4">{scout(r.t.id)}</div></td></tr>}
+                  {isOpen && <tr className="max-sm:block"><td colSpan={cols} className="pb-3 max-sm:block"><div className="land max-sm:-mx-4">{scout(r.t.id)}</div></td></tr>}
                 </Fragment>
               );
             })}
