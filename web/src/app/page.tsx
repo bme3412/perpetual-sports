@@ -31,14 +31,15 @@ export default function Home() {
     : tomorrow ? { L: base, g: tomorrow.games[0], note: `Next: cup No. ${cupNumber(tomorrow.day)}, ${tomorrow.theme.title}` } : null;
 
   return (
-    <div className="mx-auto max-w-[72rem] pt-6">
+    <div className="mx-auto max-w-[72rem] pt-4 md:pt-6">
       {live ? (
-        <>
+        // on a phone the court comes straight under the headline, and what rides on the game follows it
+        <div className="flex flex-col">
           <Headline live kicker={`Live · ${cupName} · ${ROUND_GAME[live.round]}`}>{nickname(L, live.away)} at {nickname(L, live.home)}</Headline>
-          <Stakes L={L} T={T} g={live} now={now} />
+          <div className="max-md:order-last max-md:mt-3"><Stakes L={L} T={T} g={live} now={now} /></div>
           <GameStage key={live.id} L={L} T={T} g={live} now={now} bare />
-          <LiveBoxBar L={L} g={live} now={now} />
-        </>
+          <div className="max-md:order-last"><LiveBoxBar L={L} g={live} now={now} /></div>
+        </div>
       ) : (
         <Break key={last?.id ?? "start"} L={L} last={last} next={upcoming} now={now} />
       )}

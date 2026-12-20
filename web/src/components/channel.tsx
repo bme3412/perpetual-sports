@@ -171,7 +171,8 @@ function FloorClock({ L, g, toTip }: { L: League; g: Game; toTip: number }) {
   const half = (id: string, right: boolean) => (
     <div className={`absolute top-[9%] flex max-w-[40%] items-center gap-2 ${right ? "right-[5%] flex-row-reverse text-right" : "left-[5%]"}`}>
       <TeamMark team={L.teamById.get(id)!} size={34} />
-      <span className="display truncate text-[1rem] leading-none text-ink/80 sm:text-[1.35rem]">{nickname(L, id)}</span>
+      {/* a phone has the two names just above, on the score bug: the marks stand alone here */}
+      <span className="display truncate text-[1rem] leading-none text-ink/80 max-sm:hidden sm:text-[1.35rem]">{nickname(L, id)}</span>
     </div>
   );
   return (
@@ -260,9 +261,9 @@ function Side({ L, id, seed, right = false }: { L: League; id: string; seed: num
     <div className={`min-w-0 ${right ? "text-right" : ""}`}>
       <div className={`flex items-center gap-2 ${right ? "flex-row-reverse" : ""}`}>
         <TeamMark team={t} size={30} />
-        <span className="display min-w-0 truncate text-[1.05rem] leading-tight">{nickname(L, id)}</span>
+        <span className="display min-w-0 text-[1.05rem] leading-tight max-sm:line-clamp-2 sm:truncate">{nickname(L, id)}</span>
       </div>
-      <div className="num mt-1.5 text-[0.85rem]">{seed} seed · strength {powerText(teamPower(L, id))}</div>
+      <div className="num mt-1.5 text-[0.85rem]">{seed} seed<span className="max-sm:hidden"> · </span><span className="max-sm:block">strength {powerText(teamPower(L, id))}</span></div>
       <div className="mt-0.5 line-clamp-2 text-[0.8rem] leading-snug text-muted">{t.about ?? KIND_LABEL[t.kind]}</div>
     </div>
   );
