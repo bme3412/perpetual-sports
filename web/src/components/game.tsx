@@ -295,7 +295,7 @@ export function ScoreBug({ L, g, home, away, center, picked }: { L: League; g: G
     return (
       <div className={`flex min-w-0 items-center gap-2 px-2.5 py-1.5 ${right ? "flex-row-reverse" : ""}`}>
         <span className="inline-block h-3.5 w-3.5 shrink-0 rounded-full border-2 border-ink" style={{ background: kit[right ? 0 : 1] }} aria-hidden="true" />
-        <span className="display max-w-[7.5rem] min-w-0 truncate text-[0.95rem] leading-none sm:max-w-[12rem] sm:text-[1.15rem]">{t.kind === "college" ? nickname(L, id).replace(/ alumni$/, "") : nickname(L, id)}</span>
+        <span className="display max-w-[7.5rem] min-w-0 text-[0.84rem] leading-[1.05] max-sm:line-clamp-2 max-sm:whitespace-normal sm:max-w-[12rem] sm:truncate sm:text-[1.15rem] sm:leading-none">{t.kind === "college" ? nickname(L, id).replace(/ alumni$/, "") : nickname(L, id)}</span>
         {picked === id && <span className="h-1.5 w-1.5 shrink-0 rounded-full bg-accent" title="Your pick" aria-label="Your pick" />}
         {score != null && <span className="num text-[1.25rem] font-semibold leading-none sm:text-[1.6rem]">{score}</span>}
       </div>

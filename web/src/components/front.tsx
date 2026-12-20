@@ -7,6 +7,7 @@ import { useMemo } from "react";
 import { ROUND_GAME, cup, cupNumber, nickname, powerText, standing, statusOf, teamPower, type Game, type League, type Tournament } from "@/lib/league";
 import { cupOdds, oddsText } from "@/lib/odds";
 import { feature, gameStats, type Feature, type PlayerLine } from "@/lib/recap";
+import { shortNames } from "@/lib/story";
 import { seasonLabel } from "@/lib/types";
 import { Countdown, TeamTag, tipText } from "./league";
 import { Portrait } from "./Portrait";
@@ -139,19 +140,20 @@ function Leaders({ L, games, today }: { L: League; games: Game[]; today: boolean
   return (
     <section className="border-t border-ink pt-5">
       <h3 className="display text-[1.6rem]">{today ? "Best of the day" : "Best of the cup so far"}</h3>
-      <div className="mt-3 grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-4">
+      {/* two by two on a phone, with a smaller portrait */}
+      <div className="mt-3 grid grid-cols-2 gap-2 sm:gap-3 lg:grid-cols-4">
         {best.map(({ k, label, x }) => {
           const st = L.U.stintById.get(x.b.id)!;
           const c = colorOf(L, x.team);
           const opp = x.g.home === x.team ? x.g.away : x.g.home;
           return (
-            <Link key={k} href={`/league?g=${x.g.id}`} className="group flex gap-3 bg-sheet p-3 hover:bg-wood/40" style={{ boxShadow: `inset 4px 0 0 ${c}` }}>
-              <Portrait pid={st.pid} name={st.player.name} color={c} size={64} />
+            <Link key={k} href={`/league?g=${x.g.id}`} className="group flex gap-2.5 bg-sheet p-2.5 pl-3 hover:bg-wood/40 sm:gap-3 sm:p-3" style={{ boxShadow: `inset 4px 0 0 ${c}` }}>
+              <Portrait pid={st.pid} name={st.player.name} color={c} size={64} className="max-sm:!h-11 max-sm:!w-11" />
               <div className="min-w-0">
                 <div className="label text-[0.6rem] text-muted">{label}</div>
                 <div className="display text-[2rem] leading-none">{x.b[k]}</div>
-                <div className="mt-1 truncate text-[0.88rem] font-semibold group-hover:text-accent">{st.player.name}</div>
-                <div className="truncate text-[0.75rem] text-muted">{seasonLabel(st.season)} · v the {nickname(L, opp)}</div>
+                <div className="mt-1 text-[0.88rem] font-semibold leading-tight group-hover:text-accent sm:truncate">{st.player.name}</div>
+                <div className="text-[0.75rem] leading-snug text-muted sm:truncate">{seasonLabel(st.season)}<span className="max-sm:hidden"> · v the {nickname(L, opp)}</span></div>
               </div>
             </Link>
           );
@@ -243,6 +245,7 @@ function Champion({ L, T }: { L: League; T: Tournament }) {
   if (!t || !roster) return null;
   const final = T.games[T.games.length - 1];
   const score = `${Math.max(final.homeScore, final.awayScore)}–${Math.min(final.homeScore, final.awayScore)}`;
+  const short = shortNames(roster.slice(0, 5));
   return (
     <section className="border-t border-ink pt-5">
       <div className="flex flex-wrap items-baseline justify-between gap-3">
@@ -255,11 +258,12 @@ function Champion({ L, T }: { L: League; T: Tournament }) {
           </p>
         </div>
       </div>
-      <ol className="mt-4 grid grid-cols-3 gap-3 sm:grid-cols-5">
+      {/* the five in one row on a phone too, named by last name */}
+      <ol className="mt-4 grid grid-cols-5 gap-2 sm:gap-3">
         {roster.slice(0, 5).map((p) => (
           <li key={p.id} className="min-w-0">
-            <Portrait pid={p.pid} name={p.player.name} color={t.c1} size={88} />
-            <div className="mt-1 truncate text-[0.88rem] font-semibold">{p.player.name}</div>
+            <Portrait pid={p.pid} name={p.player.name} color={t.c1} size={88} className="max-sm:!h-auto max-sm:!w-full max-sm:aspect-square" />
+            <div className="mt-1 text-[0.8rem] font-semibold leading-tight max-sm:break-words sm:truncate sm:text-[0.88rem]"><span className="sm:hidden">{short.get(p.id)}</span><span className="max-sm:hidden">{p.player.name}</span></div>
             <div className="label text-[0.58rem] text-muted">{seasonLabel(p.season)}</div>
           </li>
         ))}
