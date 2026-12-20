@@ -22,7 +22,6 @@ import { KIND_LABEL, TeamFacts, Versus, labLink } from "@/components/team";
 import { NumbersTable, PlayerCard, ScoutingReport } from "@/components/scout";
 import { ScoutSheet } from "@/components/scoutsheet";
 import { useTeamArt } from "@/lib/art";
-import { useWrittenReport } from "@/lib/reports";
 import { ordinal, scoutTeam } from "@/lib/scout";
 import { TIERS } from "@/components/climb";
 
@@ -266,8 +265,7 @@ function TeamView({ L, base, id, T, now }: { L: LeagueT; base: LeagueT; id: stri
   const t = L.teamById.get(id)!;
   const roster = L.rosters.get(id)!;
   // a team set as a feature (components/feature.tsx) says what it is in its own hero
-  const art = useTeamArt(id), written = useWrittenReport(id, base.def.dataVersion);
-  const feature = !!art && !!written && !!t.real;
+  const feature = !!useTeamArt(id) && !!t.real;
   const inField = T.seedOf.has(id);
   const ladder = useLadder(base, now);
   const order = useMemo(() => ladderOrder(base), [base]);

@@ -35,7 +35,7 @@ function colorName(hex: string): string {
   const max = Math.max(r, g, b), min = Math.min(r, g, b), l = (max + min) / 510;
   if (max - min < 28) return l < 0.2 ? "black" : l > 0.8 ? "white" : "grey";
   const h = max === r ? ((g - b) / (max - min) + 6) % 6 : max === g ? (b - r) / (max - min) + 2 : (r - g) / (max - min) + 4;
-  const name = h < 0.4 || h >= 5.6 ? "red" : h < 1 ? "orange" : h < 1.4 ? "gold" : h < 2.8 ? "green" : h < 3.15 ? "teal" : h < 4.4 ? "blue" : h < 5 ? "purple" : "crimson";
+  const name = h < 0.35 || h >= 5.6 ? "red" : h < 0.6 ? "orange" : h < 1.4 ? "gold" : h < 2.8 ? "green" : h < 3.15 ? "teal" : h < 4.4 ? "blue" : h < 5 ? "purple" : "crimson";
   return `${l < 0.3 ? "dark " : ""}${name}`;
 }
 

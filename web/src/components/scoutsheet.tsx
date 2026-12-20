@@ -89,7 +89,7 @@ export function ScoutSheet({ base, t, sc, rung, span, children }: {
   // a real team may have its report written out in prose (lib/reports.ts): the words replace the rule-written
   // ones; what the simulation makes of the team is still the rules' to say
   const written = useWrittenReport(t.id, base.def.dataVersion);
-  // a real team with artwork and a written report is set as a feature (components/feature.tsx)
+  // a real team with artwork is set as a feature (components/feature.tsx)
   const art = useTeamArt(t.id);
   const sh: Scout["sheet"] = written
     ? {
@@ -101,6 +101,7 @@ export function ScoutSheet({ base, t, sc, rung, span, children }: {
         ...(written.love ? { love: { ...sc.sheet.love, note: written.love } } : {}),
       }
     : sc.sheet;
+  if (art && t.real) return <FeaturePage base={base} t={t} sc={sc} sh={sh} art={art}>{children}</FeaturePage>;
   const p = powerOf(base, t);
   const lo = span?.lo ?? -15, hi = span?.hi ?? 40;
   const at = (v: number) => Math.max(0, Math.min(1, (v - lo) / (hi - lo || 1)));
@@ -113,7 +114,6 @@ export function ScoutSheet({ base, t, sc, rung, span, children }: {
       </div>
     </div>
   );
-  if (art && written && t.real) return <FeaturePage base={base} t={t} sc={sc} written={written} art={art}>{children}</FeaturePage>;
   return (
     <article className="bg-sheet">
       {/* the strip: where it stands and how strong it is */}

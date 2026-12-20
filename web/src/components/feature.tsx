@@ -1,8 +1,8 @@
 "use client";
 // A team's report set as a magazine feature: a dark hero with a picture and three large numbers, three columns
 // (the side of the ball it was known for, the two men who made it go, the rotation), a row of questions, and the
-// verdict over a second picture. For a real team that has artwork (lib/art.ts) and a written report
-// (lib/reports.ts); every other team has the plain sheet (components/scoutsheet.tsx).
+// verdict over a second picture. For a real team that has artwork (lib/art.ts); every other team has the plain
+// sheet (components/scoutsheet.tsx). The words are the written report's where there is one (lib/reports.ts).
 //
 // Nothing here is new information: the words are the written report's and the players' notes, the numbers the
 // season's record. The pictures are illustrations made with an image model and are labeled as such.
@@ -10,7 +10,6 @@ import type { League } from "@/lib/league";
 import type { LeagueTeam } from "@/lib/leagueDef";
 import type { TeamArt } from "@/lib/art";
 import { usePlayerNote } from "@/lib/notes";
-import type { WrittenReport } from "@/lib/reports";
 import type { Scout } from "@/lib/scout";
 import { ordinal } from "@/lib/scout";
 import { seasonLabel, type Stint } from "@/lib/types";
@@ -109,8 +108,9 @@ function Pressure({ t, defense, bright }: { t: LeagueTeam; defense: boolean; bri
   );
 }
 
-export function FeaturePage({ base, t, sc, written, art, children }: {
-  base: League; t: LeagueTeam; sc: Scout; written: WrittenReport; art: TeamArt; children?: React.ReactNode;
+/** `sh` is the sheet to set: the written report laid over the rules' where there is one (components/scoutsheet.tsx). */
+export function FeaturePage({ base, t, sc, sh, art, children }: {
+  base: League; t: LeagueTeam; sc: Scout; sh: Scout["sheet"]; art: TeamArt; children?: React.ReactNode;
 }) {
   const roster = base.rosters.get(t.id) ?? [];
   const starters = roster.slice(0, 5), bench = roster.slice(5);
@@ -125,20 +125,21 @@ export function FeaturePage({ base, t, sc, written, art, children }: {
   // the brighter of the team's two colors is the one that reads on the dark panels
   const bright = lum(t.c2) > lum(t.c1) ? t.c2 : t.c1;
   const onLight = lum(t.c1) < 0.35 ? t.c1 : lum(t.c2) < 0.35 ? t.c2 : "var(--accent)";
-  const sec = (title: string) => written.sections.find((s) => s.title === title)?.body ?? "";
+  const sec = (...titles: string[]) => sh.sections.find((s) => titles.includes(s.title))?.body ?? "";
+  const verdict = sh.verdict ?? sc.verdict;
   const ranked = (n: number | undefined) => (n ? ` (${ordinal(n)} of ${r.teams})` : "");
   const numbers = [
     { big: `${r.w}–${r.l}`, small: "Record" },
     { big: `${r.net >= 0 ? "+" : "−"}${Math.abs(r.net).toFixed(1)}`, small: "Net rating" },
     defense ? { big: one(r.drtg), small: `Defensive rating${ranked(rk.def)}` } : { big: one(r.ortg), small: `Offensive rating${ranked(rk.off)}` },
   ];
-  const love = sc.sheet.love;
+  const love = sh.love;
   const honored = roster.filter((s) => awardsOf(s).length > 0);
   const extra = [
     { title: defense ? "How they scored" : "How they defended", body: sec(defense ? "How they scored" : "How they defended") },
     { title: "The season, game by game", body: sec("The season, game by game") },
     { title: "The playoffs", body: sec("The playoffs") },
-    ...sc.sheet.sections.filter((x) => x.title === "In this simulation"),
+    ...sh.sections.filter((x) => x.title === "In this simulation"),
   ].filter((x) => x.body);
   const face = (s: Stint, big = false) => (
     <li key={s.id} className="min-w-0">
@@ -166,9 +167,9 @@ export function FeaturePage({ base, t, sc, written, art, children }: {
               <div className="label text-[1.1rem]! tracking-[0.1em]!" style={{ color: bright }}>{seasonLabel(season)} {t.name.replace(/^\d{4}–\d{2} /, "")}</div>
               {outcome && <div className="label flex items-center gap-1.5 text-[1.1rem]! tracking-[0.1em]! text-paper">{champion && <AwardIcon k="champion" size={30} />}{outcome}</div>}
             </div>
-            <h2 className="display mt-4 max-w-[18ch] text-[2.5rem] italic leading-[0.98] md:text-[3.7rem]">{written.headline}</h2>
+            <h2 className="display mt-4 max-w-[18ch] text-[2.5rem] italic leading-[0.98] md:text-[3.7rem]">{sh.headline}</h2>
             <div className="mt-4 h-[3px] w-24" style={{ background: bright }} />
-            <p className="mt-4 max-w-[52ch] text-[1.2rem] leading-snug text-paper/90">{written.lead[0]}</p>
+            <p className="mt-4 max-w-[52ch] text-[1.2rem] leading-snug text-paper/90">{sh.lead[0]}</p>
             <dl className="mt-7 flex flex-wrap gap-y-4 divide-x divide-paper/25">
               {numbers.map((x) => (
                 <div key={x.small} className="px-5 first:pl-0">
@@ -195,13 +196,13 @@ export function FeaturePage({ base, t, sc, written, art, children }: {
         </section>
 
         <div className="space-y-7 lg:border-x lg:border-rule lg:px-8">
-          {star && <Star s={star} fallback={written.lead[1]} color={onLight} kicker="Who made it go" />}
+          {star && <Star s={star} fallback={sh.lead[1]?.startsWith(star.player.name) || sh.lead[1]?.startsWith(last(star.player.name)) ? sh.lead[1] : undefined} color={onLight} kicker="Who made it go" />}
           {second && <Star s={second} color={onLight} kicker="And beside him" />}
         </div>
 
         <section>
           <Head>The rotation</Head>
-          <Body>{sec("The rotation")}</Body>
+          <Body>{sec("The rotation", "Pace and the rotation")}</Body>
           <div className="mt-4 p-3 text-paper" style={{ background: NIGHT }}>
             <div className="label text-[0.85rem]! tracking-[0.16em]!" style={{ color: bright }}>Starters</div>
             <ol className="mt-2 grid grid-cols-5 gap-1.5">{starters.map((s) => face(s, true))}</ol>
@@ -232,17 +233,18 @@ export function FeaturePage({ base, t, sc, written, art, children }: {
       <div className="grid grid-cols-1 gap-x-8 gap-y-8 border-t border-rule p-5 md:p-8 lg:grid-cols-3">
         <section>
           <Head>The uncomfortable question</Head>
-          {written.takeaways ? <><Body>{written.takeaways.question}</Body><Body>{written.takeaways.risk}</Body></> : <Body>{sc.sheet.takeaways.question}</Body>}
+          <Body>{sh.takeaways.question}</Body>
+          <Body>{sh.takeaways.risk}</Body>
         </section>
         <section className="lg:border-x lg:border-rule lg:px-8">
           <Head>{love.same ? "The five to finish with" : "The lineup we’d pay to watch"}</Head>
           <ol className="mt-3 grid grid-cols-5 gap-1.5">{love.five.map((s) => face(s, true))}</ol>
-          <Body>{written.love ?? love.note}</Body>
+          <Body>{love.note}</Body>
         </section>
         <section>
           <Head>How would you beat them?</Head>
           <Body>{sec("Where they could be had")}</Body>
-          {written.takeaways && <Body><span className="label mr-1.5 text-[0.8rem]!" style={{ color: onLight }}>Their strength</span>{written.takeaways.strength}</Body>}
+          <Body><span className="label mr-1.5 text-[0.8rem]!" style={{ color: onLight }}>Their strength</span>{sh.takeaways.strength}</Body>
         </section>
       </div>
 
@@ -270,7 +272,7 @@ export function FeaturePage({ base, t, sc, written, art, children }: {
         )}
         <div className={`p-5 md:p-8 ${art.closing ? "lg:ml-[46%]" : ""}`}>
           <div className="flex items-center gap-3"><span className="label text-[1rem]! tracking-[0.2em]!" style={{ color: bright }}>The verdict</span><span className="h-px flex-1" style={{ background: bright }} /></div>
-          <p className="display mt-3 text-[1.7rem] italic leading-[1.08] md:text-[2.3rem]">{written.verdict}</p>
+          <p className="display mt-3 text-[1.7rem] italic leading-[1.08] md:text-[2.3rem]">{verdict}</p>
         </div>
       </footer>
       {children && <div className="space-y-4 p-5 md:p-8">{children}</div>}
