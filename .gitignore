@@ -3,3 +3,6 @@ data/raw/
 node_modules/
 __pycache__/
 data/export/
+# portraits cut from photos that are not free (pipeline/faces.py --headshots): local use only, never published
+web/public/faces-x/
+web/public/data/faces-x.json

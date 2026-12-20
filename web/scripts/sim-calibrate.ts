@@ -70,7 +70,7 @@ for (const [era, [lo, hi]] of Object.entries(BANDS)) if (pts[era]) check(`points
 for (const [era, m] of Object.entries(marginsByEra)) console.log(`     margin sd (${era})`.padEnd(39) + sd(m).toFixed(1).padStart(7));
 check("home win %", (100 * homeW) / games, 54, 62);
 check("margin sd (home - away)", sd(margins), 11, 15.5);
-check("overtime %", (100 * ot) / games, 2.5, 9); // NBA ~6%: end-game fouling and strategy are not modelled
+check("overtime %", (100 * ot) / games, 2.5, 9); // NBA ~6%: end-game fouling and strategy are not modeled
 check("best record (avg wins)", mean(best), 56, 70);
 check("worst record (avg wins)", mean(worst), 12, 30);
 check("sd of team wins", mean(sds), 9, 16);

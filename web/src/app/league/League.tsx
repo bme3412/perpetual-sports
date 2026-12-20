@@ -5,7 +5,9 @@ import { useMemo } from "react";
 import {
   HISTORY_DAYS, ROUND_GAME, ROUND_NAMES, champions, championAt, cup, cupNumber, cupRecords, findGame, finish, matchupKnown, nickname, standing, statusOf,
   teamBox, teamGames, wildcardSlot, type League as LeagueT, type Tournament,
+  powerOf, powerText,
 } from "@/lib/league";
+import { cupOdds, oddsText } from "@/lib/odds";
 import { ladderOrder, rankOfIndex } from "@/lib/ladder";
 import { rosterFromShare } from "@/lib/resolveSlots";
 import { useLadder } from "@/lib/useLadder";
@@ -18,6 +20,8 @@ import { Countdown, SimLabel, TeamTag, eraName, tipText } from "@/components/lea
 import { LineupCourt } from "@/components/Court";
 import { KIND_LABEL, TeamFacts, Versus, labLink } from "@/components/team";
 import { NumbersTable, PlayerCard, ScoutingReport } from "@/components/scout";
+import { ScoutSheet } from "@/components/scoutsheet";
+import { useTeamArt } from "@/lib/art";
 import { ordinal, scoutTeam } from "@/lib/scout";
 import { TIERS } from "@/components/climb";
 
@@ -136,8 +140,8 @@ function EnterView({ base, now, share, setEntry }: { base: LeagueT; now: number;
 function CupView({ L, T, now, today }: { L: LeagueT; T: Tournament; now: number; today: number }) {
   const champ = championAt(T, now);
   const played = T.games.filter((g) => g.end <= now).length;
-  const cols = 4;
-  const per = Math.ceil(T.seeds.length / cols);
+  // each team's chance of winning the cup from here (lib/odds.ts): recomputed when a tie finishes
+  const odds = useMemo(() => cupOdds(L, T, now), [L, T, played]); // eslint-disable-line react-hooks/exhaustive-deps
   return (
     <div className="pt-10">
       <div className="flex flex-wrap items-end justify-between gap-4">
@@ -145,8 +149,7 @@ function CupView({ L, T, now, today }: { L: LeagueT; T: Tournament; now: number;
           <div className="kicker">The Daily Cup · No. {cupNumber(T.day)}</div>
           <h1 className="display mt-2 text-[2.6rem] md:text-[3.8rem]">{T.theme.title}</h1>
           <p className="mt-2 max-w-2xl text-[1.05rem] text-ink-2">
-            {T.theme.blurb} {T.seeds.length} teams, single elimination, games back to back until a champion is crowned. The higher seed
-            hosts under its own era&apos;s rules.
+            {T.theme.blurb} {T.seeds.length} teams, knocked out game by game until a champion is crowned.
           </p>
         </div>
         <div className="text-right">
@@ -170,23 +173,20 @@ function CupView({ L, T, now, today }: { L: LeagueT; T: Tournament; now: number;
       <section className="rule-heavy mt-10 grid grid-cols-1 gap-10 pt-6 lg:grid-cols-12">
         <div className="lg:col-span-8">
           <h2 className="display text-[1.8rem]">The field</h2>
-          <div className="mt-3 grid grid-cols-1 gap-x-6 sm:grid-cols-2 xl:grid-cols-4">
-            {Array.from({ length: cols }, (_, c) => (
-              <ol key={c}>
-                {T.seeds.slice(c * per, (c + 1) * per).map((id, i) => {
-                  const s = standing(T, id, now);
-                  return (
-                    <li key={id} className="flex items-center justify-between gap-2 border-b border-rule py-1">
-                      <span className="flex min-w-0 items-center gap-2 overflow-hidden whitespace-nowrap"><span className="num w-6 shrink-0 text-right text-xs text-muted">{c * per + i + 1}</span><TeamTag L={L} id={id} size="sm" /></span>
-                      <span className={`label shrink-0 text-[0.68rem] ${s.state === "out" ? "text-muted" : "text-ink"}`}>
-                        {s.state === "champion" ? "Champion" : s.state === "alive" ? "In" : `Out · ${ROUND_NAMES[s.round].replace("Round of ", "R")}`}
-                      </span>
-                    </li>
-                  );
-                })}
-              </ol>
-            ))}
-          </div>
+          {/* one list flowed into columns: three is as many as fit a name like "1980s Trail Blazers" beside its status */}
+          <ol className="mt-3 columns-1 gap-x-6 sm:columns-2 xl:columns-3">
+            {T.seeds.map((id, i) => {
+              const s = standing(T, id, now);
+              return (
+                <li key={id} className="flex break-inside-avoid items-center justify-between gap-2 border-b border-rule py-1">
+                  <span className="flex min-w-0 items-center gap-2 whitespace-nowrap"><span className="num w-6 shrink-0 text-right text-xs text-muted">{i + 1}</span><TeamTag L={L} id={id} size="sm" /></span>
+                  <span className={`label shrink-0 text-[0.68rem] ${s.state === "out" ? "text-muted" : "text-ink"}`}>
+                    {s.state === "champion" ? "Champion" : s.state === "alive" ? `In · ${oddsText(odds.get(id)?.title ?? 0)}` : `Out · ${ROUND_NAMES[s.round].replace("Round of ", "R")}`}
+                  </span>
+                </li>
+              );
+            })}
+          </ol>
         </div>
         <div className="lg:col-span-4">
           <h2 className="display text-[1.8rem]">Champions</h2>
@@ -264,6 +264,8 @@ function TeamView({ L, base, id, T, now }: { L: LeagueT; base: LeagueT; id: stri
   const router = useRouter();
   const t = L.teamById.get(id)!;
   const roster = L.rosters.get(id)!;
+  // a team set as a feature (components/feature.tsx) says what it is in its own hero
+  const feature = !!useTeamArt(id) && !!t.real;
   const inField = T.seedOf.has(id);
   const ladder = useLadder(base, now);
   const order = useMemo(() => ladderOrder(base), [base]);
@@ -293,12 +295,13 @@ function TeamView({ L, base, id, T, now }: { L: LeagueT; base: LeagueT; id: stri
       <button type="button" onClick={() => (window.history.length > 1 ? router.back() : router.push("/league"))} className="label text-[0.7rem] text-muted hover:text-ink">← Back</button>
       <div className="mt-3 flex flex-wrap items-end justify-between gap-4">
         <div>
-          <div className="kicker">{KIND_LABEL[t.kind]}</div>
+          {!feature && <div className="kicker">{KIND_LABEL[t.kind]}</div>}
           <h1 className="display mt-2 text-[2.6rem] md:text-[3.8rem]" style={{ textDecoration: `underline ${t.c1}`, textUnderlineOffset: 10, textDecorationThickness: 4 }}>
             {t.name}
           </h1>
-          <div className="label mt-3 text-muted">
-            Rating {t.rating.toFixed(1)}
+          {t.about && <p className="mt-3 max-w-[60ch] text-[1.02rem] leading-snug text-ink-2">{t.about}.</p>}
+          <div className={`label mt-3 text-muted ${feature ? "hidden" : ""}`}>
+            Strength {powerText(powerOf(L, t))}
             {rank != null && <> · <Link href="/ladder" className="hover:text-accent">No. {rank} of {total} on the ladder{tier ? `, ${tier.name.toLowerCase()}` : ""}</Link>{own != null && <span className="text-accent"> · your team is No. {own}</span>}</>}
             {" "}· home court: {eraName(t.homeEra).toLowerCase()} rules{where ? ` · ${where}` : ""}
           </div>
@@ -308,7 +311,9 @@ function TeamView({ L, base, id, T, now }: { L: LeagueT; base: LeagueT; id: stri
 
       {!t.guest && <div className="mt-7"><TeamFacts L={L} id={id} /></div>}
 
-      {sc && <ScoutingReport t={t} sc={sc} />}
+      {sc && <div className="mt-8 border border-rule"><ScoutSheet base={base} t={t} sc={sc} rung={rank} /></div>}
+
+      {sc && !feature && <ScoutingReport t={t} sc={sc} />}
 
       {sc && (
         <>

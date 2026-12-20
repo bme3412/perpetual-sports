@@ -3,17 +3,18 @@
 // to do against it, and where it stands on the ladder. Used by the panel that opens under a rung on the ladder
 // (components/climb.tsx) and by the team's own page (app/league: ?t=<id>).
 import Link from "next/link";
-import { useEffect, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { scheduledOdds } from "@/lib/forecast";
 import { CALLS_PER_DAY } from "@/lib/ladder";
-import { GUEST_ID, nickname, type League } from "@/lib/league";
+import { GUEST_ID, nickname, powerOf, type League } from "@/lib/league";
 import type { LeagueTeam, TeamKind } from "@/lib/leagueDef";
+import { scoutTeam } from "@/lib/scout";
 import { encodeRoster } from "@/lib/share";
 import { seasonLabel, type Stint } from "@/lib/types";
 import type { useLadder } from "@/lib/useLadder";
 import { TIERS } from "./climb";
-import { eraName } from "./league";
 import { Portrait } from "./Portrait";
+import { ScoutSheet } from "./scoutsheet";
 
 type Ladder = ReturnType<typeof useLadder>;
 
@@ -135,19 +136,23 @@ export function RungBar({ rank, total, own, color }: { rank: number; total: numb
 /** The panel that opens under a rung on the ladder. */
 export function TeamScout({ base, ladder, id, onCall }: { base: League; ladder: Ladder; id: string; onCall: (idx: number) => void }) {
   const t = base.teamById.get(id)!;
+  const order = ladder.order;
+  const sc = useMemo(() => (order ? scoutTeam(base, order, id) : null), [base, order, id]);
+  const span = useMemo(() => {
+    const ps = (order ?? []).map((x) => powerOf(base, x));
+    return { lo: Math.min(0, ...ps), hi: Math.max(0, ...ps) };
+  }, [base, order]);
+  if (!sc || !order) return null;
+  const at = order.findIndex((x) => x.id === id);
   return (
-    <div className="space-y-4 bg-sheet p-4 md:p-5" style={{ boxShadow: `inset 4px 0 0 ${t.c1}` }}>
-      <div>
-        <div className="kicker">{KIND_LABEL[t.kind]}</div>
-        <div className="display mt-1 text-[1.6rem] leading-[1.05]">{t.name}</div>
-        <div className="label mt-1.5 text-[0.68rem] text-muted">Rating {t.rating.toFixed(1)} · home court: {eraName(t.homeEra).toLowerCase()} rules</div>
-      </div>
-      <TeamFive L={base} id={id} size={68} />
-      <Versus ladder={ladder} base={base} id={id} onCall={onCall} />
-      <div className="flex flex-wrap gap-x-5 gap-y-1">
-        <Link href={`/league?t=${encodeURIComponent(id)}`} className="label text-[0.7rem] text-accent hover:underline">Full team page →</Link>
-        <Link href={labLink(t, base.rosters.get(id)!)} className="label text-[0.7rem] text-accent hover:underline">Open the roster in the Lab →</Link>
-      </div>
+    <div style={{ boxShadow: `inset 4px 0 0 ${t.c1}` }}>
+      <ScoutSheet base={base} t={t} sc={sc} rung={at < 0 ? null : (ladder.team && at >= ladder.team.pos ? at + 2 : at + 1)} span={span}>
+        <Versus ladder={ladder} base={base} id={id} onCall={onCall} />
+        <div className="flex flex-wrap gap-x-5 gap-y-1">
+          <Link href={`/league?t=${encodeURIComponent(id)}`} className="label text-[0.7rem] text-accent hover:underline">Full team page →</Link>
+          <Link href={labLink(t, base.rosters.get(id)!)} className="label text-[0.7rem] text-accent hover:underline">Open the roster in the Lab →</Link>
+        </div>
+      </ScoutSheet>
     </div>
   );
 }
@@ -158,7 +163,7 @@ const KIND_PLURAL: Record<TeamKind, string> = { season: "real season teams", dec
 /**
  * What the team really did, as a row of figures under its name. A real season team has a record to show (observed:
  * wins, losses, net rating, the title); any other kind never played together, so it is described by what it is
- * made of: the seasons it draws on and the honours in them.
+ * made of: the seasons it draws on and the honors in them.
  */
 export function TeamFacts({ L, id }: { L: League; id: string }) {
   const t = L.teamById.get(id)!;

@@ -5,17 +5,18 @@
 //   decade     a franchise's best of one decade: the 1980s Celtics (one season per player)
 //   college    a college's NBA alumni: Duke, UCLA, Kentucky
 //   franchise  a current franchise's all-time roster (the original 30)
-//   themed     the challenge library's rosters: Ringless Legends, The Undrafted, The Snipers
+//   themed     the challenge library's rosters: Ringless Legends, The Undrafted, The Snipers; and the what-ifs,
+//              a real team with the player it passed over in the draft (WHAT_IFS)
 //
 // A team needs MIN_ROSTER players to enter. Rosters are starters PG..C, then bench in rotation order.
 
-import { CHALLENGES } from "./challenges";
+import { ABOUT, CHALLENGES } from "./challenges";
 import { generate } from "./optimizer";
 import { RULE_SETS } from "./matchup";
-import type { RuleSet } from "./rules";
+import { describe, describeRoster, surname, type RuleSet } from "./rules";
 import { POSITIONS, decadeOf, type Stint, type Universe } from "./types";
 
-export const LEAGUE_VERSION = 3; // 3: the Daily Cup over a pool of teams (2 was a weekly 30-team knockout)
+export const LEAGUE_VERSION = 4; // 4: seeded and ordered by simulated strength (lib/power.ts); 3: the Daily Cup over a pool of teams
 export const LEAGUE_ROSTER_SIZE = 12;
 export const MIN_ROSTER = 10;
 /** Day 0 starts at this instant: 02:00 UTC is 9 pm Eastern standard time (10 pm in summer). A new cup starts every 24 hours. */
@@ -35,8 +36,16 @@ export interface LeagueTeam {
   c2: string;
   /** the RULE_SETS era home games are played under: the era of the starters' median season */
   homeEra: string;
-  /** what a cup is seeded by: starter overall plus bench (see rate()); for a real season team, set from its real net rating (lib/anchor.ts) */
+  /** the roster on paper: starter overall plus bench (see rate()); for a real season team, set from its real net rating (lib/anchor.ts) */
   rating: number;
+  /**
+   * How good the team is by results (lib/power.ts): its average margin against the rest of the pool on neutral
+   * terms, in points over an average real team. What the Ladder is ordered by and a cup is seeded by. Absent on a
+   * Lab roster, which is estimated from its rating.
+   */
+  power?: number;
+  /** the rest of what those games showed */
+  sim?: SimRecord;
   roster: string[]; // stint ids
   /** the franchise a season, decade or franchise team belongs to */
   fr?: string;
@@ -46,9 +55,91 @@ export interface LeagueTeam {
    */
   edge?: number;
   /** what a real season team really did: its record, its net rating (points per 100 possessions) and whether it made the playoffs. Observed. */
-  real?: { w: number; l: number; net: number; playoffs: boolean };
+  real?: RealSeason;
+  /** what a themed team is, in a line: its rules, or the draft it rewrites */
+  about?: string;
   /** a roster built in the Lab: never in pool.json */
   guest?: boolean;
+}
+
+/**
+ * A real team's season as it happened (Basketball-Reference's team summary). Observed. The first four fields are
+ * always there; the rest came later to the record and are absent for the oldest seasons.
+ */
+export interface RealSeason {
+  w: number;
+  l: number;
+  net: number;
+  playoffs: boolean;
+  /** how many teams the league had, which every rank below is out of */
+  teams?: number;
+  /** points per 100 possessions scored and allowed, possessions per 48 minutes, and average margin */
+  ortg?: number;
+  drtg?: number;
+  pace?: number;
+  mov?: number;
+  age?: number;
+  arena?: string;
+  /** the four factors at each end, as rates: shooting (eFG%), turnovers per 100 plays, rebounding share, free throws made per shot */
+  efg?: number; tov?: number; orb?: number; ft?: number;
+  oefg?: number; otov?: number; drb?: number; oft?: number;
+  /** threes as a share of its shots, and the league's that season */
+  x3par?: number;
+  lg3par?: number;
+  /** where it stood in the league that season, 1 being best for the team (for pace, fastest); a key is missing where the number is */
+  rank?: Partial<Record<"wins" | "net" | "off" | "def" | "pace" | "efg" | "tov" | "orb" | "ft" | "oefg" | "otov" | "drb" | "oft" | "x3par", number>>;
+  /** its regular season game by game (data/raw/Games.csv); absent where the game file does not reach or does not agree with the record */
+  games?: SeasonGames;
+  /** its playoff series in order; absent if it played none or the game file does not reach that spring */
+  series?: PlayoffSeries[];
+}
+
+/** One game from a team's side: the day, the opponent's name, the score and whether it was at home. */
+export interface GameNote { date: string; opp: string; pf: number; pa: number; home: boolean }
+/** Records are [won, lost]. Observed. */
+export interface SeasonGames {
+  /** at home and away; absent before 1975, when many games were on neutral courts the file does not mark */
+  home?: [number, number];
+  road?: [number, number];
+  /** games decided by three points or fewer */
+  close: [number, number];
+  /** against teams that finished above .500 */
+  winning: [number, number];
+  /** its first twenty games */
+  start: [number, number];
+  /** longest runs of wins and of defeats */
+  streakW: number;
+  streakL: number;
+  /** widest win and heaviest defeat */
+  best: GameNote;
+  worst?: GameNote;
+}
+export interface PlayoffSeries {
+  opp: string;
+  w: number;
+  l: number;
+  /** the last two rounds are named; earlier ones are not (byes make their number uncertain) */
+  round?: "finals" | "semis";
+}
+
+/** A team's measured games in summary (lib/power.ts). Simulated. */
+export interface SimRecord {
+  /** the share of them it won */
+  win: number;
+  /** points a game, for and against */
+  pf: number;
+  pa: number;
+  /**
+   * its offense and its defense: points per 100 possessions beside the average game under the same rules, so a team
+   * from a slow era is not read as unable to score. For `def`, lower is better.
+   */
+  off: number;
+  def: number;
+  /** threes as a share of its field-goal attempts, and assists per made basket */
+  tpr: number;
+  ast: number;
+  /** points its own era's rules are worth to it against teams of other eras; null when it met too few of them */
+  home: number | null;
 }
 
 export interface LeagueDef {
@@ -59,7 +150,7 @@ export interface LeagueDef {
 }
 
 export function eraForSeason(season: number): string {
-  // season = end year (1979-80 -> 1980), matching the rule sets' labelled spans
+  // season = end year (1979-80 -> 1980), matching the rule sets' labeled spans
   if (season < 1980) return "pre3";
   if (season < 1995) return "handcheck";
   if (season < 2005) return "iso";
@@ -85,7 +176,7 @@ export const homeEraOf = (roster: Stint[]) => {
 /** "Chicago Bulls" -> "Bulls"; "Portland Trail Blazers" -> "Trail Blazers" */
 const nick = (name: string) => (name.endsWith("Trail Blazers") ? "Trail Blazers" : name.split(" ").slice(-1)[0]);
 
-// Colours for teams with no franchise (colleges, themed rosters): fixed pairs that read on the paper background.
+// Colors for teams with no franchise (colleges, themed rosters): fixed pairs that read on the paper background.
 const PALETTE: [string, string][] = [
   ["#1f4e79", "#c9a227"], ["#7a1f2b", "#d9d2c0"], ["#1e5c3a", "#e0b84c"], ["#3b2a6b", "#c9c2e0"], ["#8a4b12", "#1c1c1c"],
   ["#0f5a66", "#e6d5a8"], ["#5a1846", "#e3b23c"], ["#2d3a8c", "#e05a2b"], ["#234d20", "#c8d5b9"], ["#6b2d0f", "#f0c987"],
@@ -100,12 +191,20 @@ function hashColor(id: string): [string, string] {
   return PALETTE[(h >>> 0) % PALETTE.length];
 }
 
-/** A real team's rotation: the twelve who played most, the top five placed PG..C by listed position where possible. */
+/**
+ * A real team's rotation: the twelve who played most. The starters are the five who started the most games, where
+ * games started were recorded for the whole rotation (from 1981-82); before that, the five who played most. They are
+ * placed PG..C by listed position where possible, and the bench follows in order of minutes.
+ */
 export function seasonRoster(stints: Stint[]): Stint[] {
   const minutes = (s: Stint) => (s.mpg ?? 0) * (s.g ?? 0);
-  const twelve = [...stints].sort((a, b) => minutes(b) - minutes(a) || (a.id < b.id ? -1 : 1)).slice(0, LEAGUE_ROSTER_SIZE);
-  if (twelve.length < 5) return twelve;
-  // starters: the top five by minutes, each in his listed position if it is free
+  const byMinutes = [...stints].sort((a, b) => minutes(b) - minutes(a) || (a.id < b.id ? -1 : 1)).slice(0, LEAGUE_ROSTER_SIZE);
+  if (byMinutes.length < 5) return byMinutes;
+  const started = byMinutes.every((s) => s.gs != null)
+    ? [...byMinutes].sort((a, b) => b.gs! - a.gs! || minutes(b) - minutes(a) || (a.id < b.id ? -1 : 1)).slice(0, 5)
+    : byMinutes.slice(0, 5);
+  const twelve = [...started, ...byMinutes.filter((s) => !started.includes(s))];
+  // starters: each in his listed position if it is free
   const slots: (Stint | null)[] = [null, null, null, null, null];
   const loose: Stint[] = [];
   for (const s of twelve.slice(0, 5)) {
@@ -122,13 +221,33 @@ export function seasonRoster(stints: Stint[]): Stint[] {
   return [...(slots as Stint[]), ...twelve.slice(5)];
 }
 
+/**
+ * The what-ifs: a real team in the season after a draft, with the man it passed over in place of the man it took.
+ * [season, franchise, the player passed over, the player taken]. Checked against the draft record when built.
+ */
+export const WHAT_IFS: [number, string, string, string][] = [
+  [1973, "POR", "mcadobo01", "martila01"], // LaRue Martin first; Bob McAdoo second
+  [1985, "POR", "jordami01", "bowiesa01"], // Sam Bowie second; Michael Jordan third
+  [1999, "LAC", "cartevi01", "olowomi01"], // Michael Olowokandi first; Vince Carter fifth
+  [2002, "WAS", "gasolpa01", "brownkw01"], // Kwame Brown first; Pau Gasol third
+  [2004, "DET", "wadedw01", "milicda01"], // Darko Miličić second; Dwyane Wade fifth. The Pistons won the title anyway
+  [2007, "CHO", "roybr01", "morriad01"], // Adam Morrison third; Brandon Roy sixth
+  [2008, "POR", "duranke01", "odengr01"], // Greg Oden first; Kevin Durant second
+  [2010, "MEM", "hardeja01", "thabeha01"], // Hasheem Thabeet second; James Harden third
+  [2010, "MIN", "curryst01", "flynnjo01"], // Jonny Flynn sixth; Stephen Curry seventh
+  [2014, "CLE", "antetgi01", "bennean01"], // Anthony Bennett first; Giannis Antetokounmpo fifteenth
+  [2018, "PHI", "tatumja01", "fultzma01"], // Markelle Fultz first; Jayson Tatum third
+  [2019, "SAC", "doncilu01", "baglema01"], // Marvin Bagley second; Luka Dončić third
+];
+const ORDINAL = ["", "first", "second", "third", "fourth", "fifth", "sixth", "seventh", "eighth", "ninth", "tenth", "eleventh", "twelfth", "thirteenth", "fourteenth", "fifteenth"];
+
 const OPEN: RuleSet = { candidate: [], roster: [{ kind: "uniquePlayer" }], prefer: [] };
 
 export function buildLeagueDef(U: Universe, dataVersion: string): LeagueDef {
   const teams: LeagueTeam[] = [];
-  const make = (id: string, kind: TeamKind, name: string, short: string, colors: [string, string], roster: Stint[], fr?: string) => {
+  const make = (id: string, kind: TeamKind, name: string, short: string, colors: [string, string], roster: Stint[], fr?: string, about?: string) => {
     if (roster.length < MIN_ROSTER) return;
-    teams.push({ id, kind, name, short, c1: colors[0], c2: colors[1], homeEra: homeEraOf(roster), rating: rate(roster), roster: roster.map((s) => s.id), ...(fr ? { fr } : {}) });
+    teams.push({ id, kind, name, short, c1: colors[0], c2: colors[1], homeEra: homeEraOf(roster), rating: rate(roster), roster: roster.map((s) => s.id), ...(fr ? { fr } : {}), ...(about ? { about } : {}) });
   };
   const built = (rules: RuleSet) => generate({ rules, objective: "greatness", size: LEAGUE_ROSTER_SIZE }, U).roster;
   const frColors = (fr: string): [string, string] => {
@@ -178,9 +297,32 @@ export function buildLeagueDef(U: Universe, dataVersion: string): LeagueDef {
     make(`C:${college}`, "college", `${college} alumni`, `${college} alumni`, hashColor(`C:${college}`), built({ ...OPEN, candidate: [{ kind: "college", any: [college] }] }));
 
   // themed: the challenge library (its franchise challenges are the franchise teams above)
-  for (const c of CHALLENGES.filter((x) => x.status === "ready" && x.category !== "Franchise history"))
-    make(`T:${c.id}`, "themed", c.title, c.title.replace(/^The /, ""), hashColor(`T:${c.id}`), generate({ rules: c.rules, objective: c.objective, size: LEAGUE_ROSTER_SIZE }, U).roster);
+  for (const c of CHALLENGES.filter((x) => x.status === "ready" && x.category !== "Franchise history")) {
+    const about = ABOUT[c.id] ?? [...c.rules.candidate.map((r) => describe(r, U)), ...c.rules.roster.filter((r) => r.kind !== "uniquePlayer").map((r) => describeRoster(r, U))].join(" · ");
+    make(`T:${c.id}`, "themed", c.title, c.title.replace(/^The /, ""), hashColor(`T:${c.id}`), generate({ rules: c.rules, objective: c.objective, size: LEAGUE_ROSTER_SIZE }, U).roster, undefined, about || undefined);
+  }
 
+  // the what-ifs: the real rotation, without the man the team drafted and with the man it passed over as he was that season
+  for (const [season, fr, inId, outId] of WHAT_IFS) {
+    const got = U.players.get(inId), took = U.players.get(outId);
+    const abbrs = U.franchiseById.get(fr)?.abbrs ?? [];
+    if (!got?.draft || !took?.draft || got.draft.year !== season - 1 || took.draft.year !== season - 1 || !abbrs.includes(took.draft.team) || !(took.draft.pick! < got.draft.pick!))
+      throw new Error(`what-if ${season} ${fr}: the draft record does not bear it out`);
+    const his = (U.stintsByPlayer.get(inId) ?? []).filter((s) => s.season === season).sort((a, b) => (b.mpg ?? 0) * (b.g ?? 0) - (a.mpg ?? 0) * (a.g ?? 0))[0];
+    const club = (bySeason.get(`${season}:${fr}`) ?? []).filter((s) => s.pid !== outId && s.pid !== inId);
+    if (!his || club.length + 1 < MIN_ROSTER) throw new Error(`what-if ${season} ${fr}: no such season to rewrite`);
+    const teamName = club[0].teamName;
+    const roster = seasonRoster([...club, his]);
+    if (!roster.includes(his)) throw new Error(`what-if ${season} ${fr}: ${got.name} does not make the rotation`);
+    const years = `${season - 1}–${String(season).slice(2)}`;
+    make(`W:${season}:${fr}:${inId}`, "themed", `${years} ${teamName} with ${got.name}`, `’${String(season).slice(2)} ${nick(teamName)} with ${surname(got.name)}`, frColors(fr), roster, fr,
+      `What if: the ${years} ${nick(teamName)} had they drafted ${got.name}, the ${ORDINAL[got.draft.pick!] ?? `${got.draft.pick}th`} pick of ${season - 1}, and not ${took.name}, the ${ORDINAL[took.draft.pick!]}. He plays as he did as a rookie`);
+  }
+
+  // two teams must not answer to one short name (Charlotte's and New Orleans's 2000s Hornets): both take their full names
+  const shorts = new Map<string, number>();
+  for (const t of teams) shorts.set(t.short, (shorts.get(t.short) ?? 0) + 1);
+  for (const t of teams) if (shorts.get(t.short)! > 1) t.short = t.name;
   if (new Set(teams.map((t) => t.id)).size !== teams.length) throw new Error("duplicate team ids in the pool");
   return { version: LEAGUE_VERSION, dataVersion, epoch: LEAGUE_EPOCH, teams };
 }

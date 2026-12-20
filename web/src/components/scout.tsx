@@ -2,6 +2,7 @@
 // The scouting report on a team's page (app/league ?t=<id>): the read on the team, then a card for every player.
 import type { LeagueTeam } from "@/lib/leagueDef";
 import { COMPARE_KEYS } from "@/lib/matchup";
+import { usePlayerNote } from "@/lib/notes";
 import { ordinal, playerRead, type RotationLine, type Scout } from "@/lib/scout";
 import { ATTR_LABEL, heightLabel, seasonLabel, type AttrKey, type Stint } from "@/lib/types";
 import { Accolades, fmt } from "./ui";
@@ -18,10 +19,9 @@ export function ScoutingReport({ t, sc }: { t: LeagueTeam; sc: Scout }) {
   return (
     <section className="rule-heavy mt-8 pt-6">
       <div className="flex flex-wrap items-baseline justify-between gap-x-6 gap-y-1">
-        <h2 className="display text-[1.9rem]">Scouting report</h2>
+        <h2 className="display text-[1.9rem]">The report in detail</h2>
         <span className="label text-[0.68rem] text-muted">Ranked against all {sc.n} teams on the ladder · ratings are estimates</span>
       </div>
-      <p className="mt-3 max-w-4xl text-[1.25rem] leading-snug md:text-[1.4rem]">{sc.verdict}</p>
 
       <div className="mt-7 grid grid-cols-1 gap-x-12 gap-y-8 lg:grid-cols-12">
         <div className="space-y-6 lg:col-span-7">
@@ -34,6 +34,22 @@ export function ScoutingReport({ t, sc }: { t: LeagueTeam; sc: Scout }) {
         </div>
       </div>
     </section>
+  );
+}
+
+/** The outlook and the style of play, side by side: the short form of the report, used where a team is opened on the Ladder. */
+export function ScoutBrief({ sc }: { sc: Scout }) {
+  const block = (title: string, lines: string[]) => (
+    <div>
+      <h3 className="label text-[0.72rem] text-muted">{title}</h3>
+      <div className="mt-2 space-y-2 text-[1rem] leading-snug text-ink-2">{lines.map((x) => <p key={x}>{x}</p>)}</div>
+    </div>
+  );
+  return (
+    <div className="grid grid-cols-1 gap-x-12 gap-y-6 lg:grid-cols-2">
+      {block("Outlook", sc.outlook)}
+      {block("How they play", sc.style)}
+    </div>
   );
 }
 
@@ -104,6 +120,7 @@ function Stat({ big, small, title }: { big: string; small: string; title?: strin
 export function PlayerCard({ t, r, cup, compact = false }: { t: LeagueTeam; r: RotationLine; cup?: { gp: number; pts: number } | null; compact?: boolean }) {
   const s = r.s;
   const read = playerRead(s);
+  const note = usePlayerNote(s.id);
   const role = r.role === "starter" ? `Starter · ${r.min} min`
     : r.role === "reserve" ? `${r.min} min · in for ${r.covers.map(surname).join(", ") || "the starters"}`
     : "Out of the rotation";
@@ -135,6 +152,14 @@ export function PlayerCard({ t, r, cup, compact = false }: { t: LeagueTeam; r: R
           {s.bpm != null && <span title="Box plus-minus">BPM {fmt.signed(s.bpm)}</span>}
         </div>
 
+        {note && !compact && (
+          <div className="mt-2.5 border-l-2 pl-3" style={{ borderLeftColor: t.c1 }}>
+            <p className="text-[0.92rem] leading-snug">{note.note}</p>
+            <p className="label mt-1.5 text-[0.62rem] leading-relaxed text-muted">
+              <span className="text-ink">Brings</span> {note.gives} · <span className="text-ink">Lacks</span> {note.lacks}
+            </p>
+          </div>
+        )}
         {!compact && (
           <div className="mt-2.5 grid grid-cols-3 gap-x-3 gap-y-1.5 sm:grid-cols-6">
             {COMPARE_KEYS.map((k) => {
@@ -202,7 +227,7 @@ export function NumbersTable({ rot, box }: { rot: RotationLine[]; box: Map<strin
       </table>
       <p className="mt-2 text-[0.8rem] italic leading-snug text-muted">
         Box numbers are each player&apos;s real averages that season, with his own team. Minutes and shots are how the simulator plays this
-        roster: starters 36 minutes, the first five reserves 18, 12, 12, 12 and 6, the last two only when needed; shots go by usage.
+        roster: each man&apos;s real minutes fitted to a team&apos;s 240, with anyone past the tenth man held for routs; shots go by usage. A game bends the plan: starters close a tight one and fouls sit a man down.
       </p>
     </div>
   );

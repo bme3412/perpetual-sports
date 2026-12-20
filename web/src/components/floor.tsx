@@ -1,5 +1,5 @@
 "use client";
-// The floor a game plays on: one court, the ten players on it and the ball. Where anyone stands is
+// The floor a game plays on: one court, the ten players on it as faces, and the ball. Where anyone stands is
 // illustration (lib/choreo.ts): the engine knows who shot, from what range, who passed and who rebounded,
 // not where they were. The players and the ball are moved every animation frame, straight on the DOM, from
 // choreo's pure sceneAt(); React only redraws when a play lands (names, points, the shots on the floor).
@@ -8,11 +8,13 @@ import { type Game, type League } from "@/lib/league";
 import { MOMENT_LABEL } from "@/lib/moments";
 import { COURT_H, COURT_W, choreo, landed, marker, sceneAt, standing, toFull, type Scene } from "@/lib/choreo";
 import type { Placed, Timeline } from "@/lib/pace";
+import { hotNow } from "@/lib/call";
 import { shotSpots } from "@/lib/shots";
-import { rotation } from "@/lib/sim";
+import { lineupsOf } from "@/lib/sim";
 import { lastName } from "@/lib/story";
 import type { Stint } from "@/lib/types";
 import { FullCourtSvg } from "./Court";
+import { Portrait } from "./Portrait";
 
 /** Where playback is: the pacing map, the position in it (ms), real ms per playback ms, and whether it is paused. */
 export interface Clock { tl: Timeline; ms: number; speed: number; paused?: boolean }
@@ -28,7 +30,7 @@ const RECENT_SHOTS = 7;
 /** The furthest the court runs ahead of the last clock tick it was given, in real ms. */
 const MAX_AHEAD_MS = 600;
 
-/** How far apart two colours are, 0 to about 440: the distance between them as RGB. */
+/** How far apart two colors are, 0 to about 440: the distance between them as RGB. */
 function apart(a: string, b: string): number {
   const rgb = (c: string) => {
     const h = c.replace("#", "");
@@ -39,8 +41,8 @@ function apart(a: string, b: string): number {
   return Math.hypot(x[0] - y[0], x[1] - y[1], x[2] - y[2]);
 }
 /**
- * The colour each side is drawn in, [home, away]. The home team wears its first colour; the away team wears its
- * own first colour unless the two would be hard to tell apart (two red teams), then its second, then plain ink.
+ * The color each side is drawn in, [home, away]. The home team wears its first color; the away team wears its
+ * own first color unless the two would be hard to tell apart (two red teams), then its second, then plain ink.
  */
 export function kits(L: League, g: Game): [string, string] {
   const H = L.teamById.get(g.home)!, A = L.teamById.get(g.away)!;
@@ -71,11 +73,16 @@ function MomentBanner({ L, g, m }: { L: League; g: Game; m: Placed }) {
  * `compact` is the court as a supporting picture beside the play card (components/stage.tsx): it fills its column,
  * and only the player in the play is named.
  * `bug` is drawn over the top edge of the court (the score); `moment` is the banner across it, if one is up.
+ * `lit`: the lamps over the floor are on (a game is being played), so the boards carry pools of light.
+ * `reveal` (intro only) is how many of the ten have been called onto the floor so far, the away five first;
+ * the rest are not drawn yet.
  */
-export function CourtFloor({ L, g, mode = "play", clock, moment, bug, note = true, compact = false }: {
+export function CourtFloor({ L, g, mode = "play", clock, moment, bug, note = true, compact = false, lit = false, reveal }: {
   L: League; g: Game; mode?: "play" | "final" | "intro"; clock?: Clock; moment?: Placed | null; bug?: React.ReactNode; note?: boolean; compact?: boolean;
+  lit?: boolean; reveal?: number;
 }) {
-  const lineups = useMemo<[Stint[][], Stint[][]]>(() => [rotation(L.rosters.get(g.home)!), rotation(L.rosters.get(g.away)!)], [L, g]);
+  // the fives the game was played with, stint by stint (lib/sim.ts: they depend on the game, not only on the roster)
+  const lineups = useMemo<[Stint[][], Stint[][]]>(() => lineupsOf(g.result, L.rosters.get(g.home)!, L.rosters.get(g.away)!), [L, g]);
   const ch = useMemo(() => choreo(g, lineups), [g, lineups]);
   const spots = useMemo(() => shotSpots(g), [g]);
   const still = useMemo(() => standing(), []);
@@ -83,11 +90,14 @@ export function CourtFloor({ L, g, mode = "play", clock, moment, bug, note = tru
   const playing = mode === "play" && !!clock;
   const plays = g.result.plays;
   const n = mode === "final" ? plays.length : playing ? landed(clock.tl, clock.ms) : 0;
-  const seg = mode === "final" ? 7 : n < plays.length ? plays[n].seg : plays.length ? plays[plays.length - 1].seg : 0;
+  const seg = mode === "final" ? lineups[0].length - 1 : n < plays.length ? plays[n].seg : plays.length ? plays[plays.length - 1].seg : 0;
 
   // points so far, keyed by marker (the same player-season can be on both teams)
   const pts = new Map<string, number>();
   for (let k = 0; k < n; k++) pts.set(`${plays[k].side}:${plays[k].by}`, (pts.get(`${plays[k].side}:${plays[k].by}`) ?? 0) + plays[k].pts);
+
+  // who is on a run of makes: fire behind his face, more of it the longer the run
+  const hot = mode === "play" ? hotNow(g, n) : null;
 
   const box = useRef<HTMLDivElement>(null);
   const els = useRef<(HTMLDivElement | null)[]>([]);
@@ -171,6 +181,13 @@ export function CourtFloor({ L, g, mode = "play", clock, moment, bug, note = tru
       {bug && <div className="pointer-events-none z-10 flex justify-center @3xl:absolute @3xl:inset-x-0 @3xl:top-0">{bug}</div>}
       <div ref={box} className="relative w-full overflow-hidden border border-[#b49a6a]" style={{ aspectRatio: `${COURT_W} / ${COURT_H}` }} data-mode={mode}>
         <FullCourtSvg />
+        {lit && (
+          <div className="pointer-events-none absolute inset-0" aria-hidden="true" style={{
+            background: [[22, 30, 0.5], [22, 72, 0.42], [50, 50, 0.36], [78, 30, 0.5], [78, 72, 0.42]]
+              .map(([x, y, a]) => `radial-gradient(ellipse 30% 46% at ${x}% ${y}%, rgba(255,255,255,${a}), rgba(255,255,255,0) 100%)`).join(", "),
+            boxShadow: "inset 0 0 60px rgba(60,40,10,0.4)",
+          }} />
+        )}
         <svg viewBox={`0 0 ${COURT_W} ${COURT_H}`} preserveAspectRatio="none" className="absolute inset-0 h-full w-full" aria-hidden="true">
           {shown.map(({ k, s }, i) => {
             const p = toFull(s.side, s.x, s.y);
@@ -183,16 +200,33 @@ export function CourtFloor({ L, g, mode = "play", clock, moment, bug, note = tru
           })}
         </svg>
         {[0, 1].map((side) => {
-          return lineups[side][seg].map((s, slot) => (
-            <div key={marker(side, slot)} ref={(el) => { els.current[marker(side, slot)] = el; }} className="player group pointer-events-none absolute left-0 top-0 z-[5] data-[on]:z-[8]">
-              <div className="absolute h-[14px] w-[14px] -translate-x-1/2 -translate-y-1/2 rounded-full border-2 border-ink transition-transform duration-150 group-data-[on]:scale-[1.35] sm:h-[18px] sm:w-[18px]"
-                style={{ background: kit[side] }} />
-              <div className={`absolute left-0 top-[9px] -translate-x-1/2 whitespace-nowrap px-1 font-serif text-[0.72rem] leading-[1.25] sm:top-[12px] sm:text-[0.8rem] ${mode === "play" ? `hidden bg-sheet/80 group-data-[on]:block group-data-[on]:bg-ink group-data-[on]:text-paper ${compact ? "" : "sm:block"}` : "bg-sheet/90"}`}>
-                {lastName(s.player.name)}
-                <span className={`num ml-1.5 ${mode === "final" ? "" : mode === "play" ? "hidden group-data-[on]:inline" : "hidden"}`}>{pts.get(`${side}:${s.id}`) ?? 0}</span>
+          return lineups[side][seg].map((s, slot) => {
+            // the away five is called first, then the home five
+            const called = reveal == null || (side === 1 ? slot : 5 + slot) < reveal;
+            // 1 for three or four in a row, 2 for five or six, 3 from seven
+            const run = hot?.get(`${side}:${s.id}`) ?? 0;
+            const fire = run >= 7 ? 3 : run >= 5 ? 2 : run >= 3 ? 1 : 0;
+            return (
+              <div key={marker(side, slot)} ref={(el) => { els.current[marker(side, slot)] = el; }} className="player group pointer-events-none absolute left-0 top-0 z-[5] data-[on]:z-[8]">
+                <div className="transition-[opacity,transform] duration-500 ease-out" style={{ opacity: called ? 1 : 0, transform: called ? "none" : "translateY(-2.5rem) scale(1.5)" }}>
+                  <div className="absolute -translate-x-1/2 -translate-y-1/2 transition-transform duration-150 group-data-[on]:scale-[1.5] max-sm:scale-75 max-sm:group-data-[on]:scale-[1.15]">
+                    {fire > 0 && (
+                      <>
+                        <span className="flame" style={{ inset: `${-58 - 14 * fire}% ${-22 - 4 * fire}% -14%` }} aria-hidden="true" />
+                        <span className="flame" style={{ inset: `${-40 - 12 * fire}% ${-10 - 3 * fire}% -10%` }} aria-hidden="true" />
+                      </>
+                    )}
+                    <span className="absolute -inset-1 hidden rounded-full border-2 group-data-[on]:block motion-safe:animate-ping" style={{ borderColor: kit[side] }} aria-hidden="true" />
+                    <Portrait pid={s.pid} name={s.player.name} color={kit[side]} size={compact ? 30 : 36} className="rounded-full shadow-[0_0_0_2px_var(--ink),0_3px_5px_rgba(0,0,0,0.35)]" />
+                  </div>
+                  <div className={`absolute left-0 -translate-x-1/2 whitespace-nowrap px-1 font-serif text-[0.72rem] leading-[1.25] sm:text-[0.8rem] ${compact ? "top-[18px]" : "top-[21px]"} ${mode === "play" ? `hidden bg-sheet/80 group-data-[on]:top-[26px] group-data-[on]:block group-data-[on]:bg-ink group-data-[on]:text-paper ${compact ? "" : "sm:block"}` : "bg-sheet/90"}`}>
+                    {lastName(s.player.name)}
+                    <span className={`num ml-1.5 ${mode === "final" ? "" : mode === "play" ? "hidden group-data-[on]:inline" : "hidden"}`}>{pts.get(`${side}:${s.id}`) ?? 0}</span>
+                  </div>
+                </div>
               </div>
-            </div>
-          ));
+            );
+          });
         })}
         <div ref={shadowEl} className="pointer-events-none absolute left-0 top-0 z-[6] -ml-[5px] -mt-[2px] h-[5px] w-[10px] rounded-[50%] bg-ink/30 opacity-0" aria-hidden="true" />
         <div ref={ballEl} className="pointer-events-none absolute left-0 top-0 z-[9] -ml-[6px] -mt-[6px] h-3 w-3 rounded-full border border-ink bg-[#c8641e] opacity-0 shadow-sm" aria-hidden="true" />

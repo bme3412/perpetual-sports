@@ -4,7 +4,7 @@
 
 import { nickname, type Game, type League } from "./league";
 import { RULE_SETS } from "./matchup";
-import { REGULATION_SECONDS, rotation, type BoxLine } from "./sim";
+import { REGULATION_SECONDS, lineupsOf, type BoxLine } from "./sim";
 import { lastName, periodOf, story, timeLeft } from "./story";
 import { seasonLabel } from "./types";
 
@@ -29,7 +29,8 @@ export function gameStats(L: League, g: Game): GameStats {
   if (hit) return hit;
   const R = g.result;
   const rosters = [L.rosters.get(g.home), L.rosters.get(g.away)] as const;
-  const fives = rosters.map((r) => (r ? rotation(r) : null));
+  const played = rosters[0] && rosters[1] ? lineupsOf(R, rosters[0], rosters[1]) : null;
+  const fives = [played?.[0] ?? null, played?.[1] ?? null];
   const boxes = [R.boxA, R.boxB];
   const lines = boxes.map((box, k) => {
     const starters = new Set((rosters[k] ?? []).slice(0, 5).map((s) => s.id));
@@ -225,7 +226,7 @@ export function recap(L: League, g: Game): string[] {
   if (plus && plus.pm != null && plus.pm >= 12) {
     out.push(`The ${W} were +${plus.pm} in the ${plus.min} minutes ${name(plus.id)} played` +
       (plus.starter ? "." : `, the best mark on the team, from a reserve.`) +
-      (w.dnp.length ? ` ${list(w.dnp.map(last))} did not play: the rotation only goes ten deep.` : ""));
+      (w.dnp.length ? ` ${list(w.dnp.map(last))} did not play.` : ""));
   }
   if (g.result.overtimes === 0 && Math.abs(g.homeScore - g.awayScore) <= 3 && st.kind !== "late") {
     const lastScore = [...g.result.events].reverse().find((e) => e.t <= REGULATION_SECONDS);
@@ -318,8 +319,8 @@ export function feature(L: League, g: Game, inCup: boolean): Feature {
     const dbl = [b.pts, b.reb, b.ast].filter((v) => v >= 10).length;
     if (dbl === 3) odd.push({ v: 9, id: s.id, text: `${n} had a triple-double for ${team}: ${b.pts} points, ${b.reb} rebounds and ${b.ast} assists.` });
     if (b.pts >= 40) odd.push({ v: 8 + b.pts / 20, id: s.id, text: `${n} scored ${b.pts} for ${team}, on ${b.fgm}-of-${b.fga} shooting.` });
-    if (b.reb >= 20 && b.pts < 10) odd.push({ v: 7 + b.reb / 10, id: s.id, text: `${n} pulled down ${b.reb} rebounds, ${b.oreb} of them on the offensive end, and scored ${word(b.pts)}.` });
-    else if (b.reb >= 20) odd.push({ v: 7 + b.reb / 10, id: s.id, text: `${n} had ${b.pts} points and ${b.reb} rebounds for ${team}.` });
+    if (b.reb >= 20 && b.pts < 10) odd.push({ v: 5 + b.reb / 10, id: s.id, text: `${n} pulled down ${b.reb} rebounds, ${b.oreb} of them on the offensive end, and scored ${word(b.pts)}.` });
+    else if (b.reb >= 20) odd.push({ v: 5 + b.reb / 10, id: s.id, text: `${n} had ${b.pts} points and ${b.reb} rebounds for ${team}.` });
     if (b.ast >= 15) odd.push({ v: 7, id: s.id, text: `${n} handed out ${b.ast} assists.` });
     if (b.tpm >= 7) odd.push({ v: 6 + b.tpm / 4, id: s.id, text: `${n} made ${b.tpm} threes${b.tpa - b.tpm >= 6 ? ` (on ${b.tpa} attempts)` : ""}.` });
     if (!b.starter && b.pts >= 14 && b.min <= 12) odd.push({ v: 6, id: s.id, text: `${n} scored ${b.pts} in ${b.min} minutes off the bench.` });
@@ -375,8 +376,11 @@ export function feature(L: League, g: Game, inCup: boolean): Feature {
     headline = `${Ws} beat the ${Ls} ${w.pts}–${l.pts}`;
     dekLead = st.headline + ".";
   }
-  const top = stars.find((s) => s.side === "w")!;
-  const dek = `${dekLead} ${name(top.id)} had ${top.line.pts}${top.line.fga ? ` on ${top.line.fgm}-of-${top.line.fga} shooting` : ""}${odd[0] && odd[0].id !== top.id && odd[0].v >= 7 ? `; ${odd[0].text.replace(/\.$/, "")}` : ""}.`;
+  // the winners' best man; in the rare game whose three stars all lost, the best man on the floor
+  const top = stars.find((s) => s.side === "w") ?? stars[0];
+  // the oddity goes in the standfirst once: not again when it is already the lead, and not again in the recap below
+  const oddInDek = !!odd[0] && odd[0].v >= 7 && (odd[0].id !== top.id || dekLead === odd[0].text);
+  const dek = `${dekLead} ${name(top.id)} had ${top.line.pts}${top.line.fga ? ` on ${top.line.fgm}-of-${top.line.fga} shooting` : ""}${oddInDek && dekLead !== odd[0].text ? `; ${odd[0].text.replace(/\.$/, "")}` : ""}.`;
 
   // ---- the recap: the turn, the men who made it, the oddities, and the numbers that decided it
   const paras: string[] = [];
@@ -406,7 +410,7 @@ export function feature(L: League, g: Game, inCup: boolean): Feature {
     wStars.map((s, i) => (i === 0 ? `${sline(s)} for the ${Ws}.` : `${sline(s)}.`)).join(" ") +
     (() => { const ls = stars.find((s) => s.side === "l") ?? { id: [...l.lines].sort((a, b) => b.pts - a.pts)[0].id, line: [...l.lines].sort((a, b) => b.pts - a.pts)[0], side: "l" as const, note: "" }; return ` For the ${Ls}, ${sline(ls)}.`; })(),
   );
-  const extra = odd.filter((o) => !used.has(o.id) || o.v >= 7).slice(0, 2).map((o) => o.text);
+  const extra = odd.filter((o, i) => !(i === 0 && oddInDek) && (!used.has(o.id) || o.v >= 7)).slice(0, 2).map((o) => o.text);
   if (twin?.wb) {
     const a = twin.wb, b = twin.lb;
     extra.push(`${st0(a.id).player.name} played on both sides: his ${seasonLabel(st0(a.id).season)} self had ${a.pts} points for the ${Ws}, his ${seasonLabel(st0(b.id).season)} self ${b.pts} for the ${Ls}.`);

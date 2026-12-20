@@ -8,7 +8,7 @@
 //             franchises and the themed rosters)
 //
 // A cup is always a 128-slot bracket; a smaller field gives its top seeds byes. The day's games are spread
-// evenly over the 24 hours: each has a slot, plays live for LIVE_SHARE of it, and the rest is the break.
+// evenly over the 24 hours: each has a slot, and plays live for all of it but the break (BREAK_MS).
 // The whole cup is computed up front, but callers must only show what the clock has revealed: use
 // statusOf / entrants / matchupKnown rather than reading results directly.
 
@@ -22,8 +22,13 @@ export const SLOTS = 128;
 export const ROUNDS = 7;
 export const ROUND_NAMES = ["Round of 128", "Round of 64", "Round of 32", "Round of 16", "Quarterfinals", "Semifinals", "Final"];
 export const ROUND_GAME = ["Round of 128", "Round of 64", "Round of 32", "Round of 16", "Quarterfinal", "Semifinal", "Final"];
-/** The share of its slot a game is live for; the rest is the break before the next tip-off. */
-export const LIVE_SHARE = 0.72;
+/**
+ * The break between one game's end and the next tip-off: room for the highlights reel (up to 45 seconds), a short
+ * wait to pick a side, and the starting fives (30 seconds). The rest of a slot is the game, which is never live
+ * for more than MAX_LIVE_MS: in a small field the break is longer.
+ */
+export const BREAK_MS = 2 * 60_000;
+export const MAX_LIVE_MS = 15 * 60_000;
 /** How far back history is kept. */
 export const HISTORY_DAYS = 14;
 
@@ -75,7 +80,7 @@ export interface Game {
   day: number;
   round: number;
   match: number;
-  /** the higher seed hosts, under its own era's rules */
+  /** the host, whose era's rules the game is played under. In a cup tie this is the game that decided the series. */
   home: string;
   away: string;
   homeSeed: number;
@@ -117,6 +122,27 @@ export const gameSeconds = (g: Game) => REGULATION_SECONDS + g.result.overtimes 
 const edgesOf = (L: League, home: string, away: string): [number, number] => [L.teamById.get(home)?.edge ?? 0, L.teamById.get(away)?.edge ?? 0];
 export const teamRating = (L: League, id: string) => L.teamById.get(id)?.rating ?? 60;
 
+// A team's strength by results (lib/power.ts), in points over an average pool team. A roster built in the Lab was
+// never measured, so it is read off its roster rating along the line the invented pool teams fall on.
+const lines = new WeakMap<LeagueDef, { a: number; b: number }>();
+function lineOf(def: LeagueDef) {
+  let hit = lines.get(def);
+  if (!hit) {
+    const xs = def.teams.filter((t) => t.power != null && t.edge == null);
+    const n = xs.length || 1;
+    const mx = xs.reduce((s, t) => s + t.rating, 0) / n, my = xs.reduce((s, t) => s + t.power!, 0) / n;
+    const den = xs.reduce((s, t) => s + (t.rating - mx) ** 2, 0);
+    const b = den > 0 ? xs.reduce((s, t) => s + (t.rating - mx) * (t.power! - my), 0) / den : 0.83;
+    lines.set(def, (hit = xs.length ? { a: my - b * mx, b } : { a: -0.83 * 68, b: 0.83 }));
+  }
+  return hit;
+}
+export const powerOf = (L: League, t: LeagueTeam): number => { const f = lineOf(L.def); return t.power ?? Math.round((f.a + f.b * t.rating) * 10) / 10; };
+export const teamPower = (L: League, id: string) => { const t = L.teamById.get(id); return t ? powerOf(L, t) : 0; };
+/** "+17.7", "−2.5": strength as it is printed. */
+export const powerText = (v: number) => `${v < 0 ? "−" : "+"}${Math.abs(v).toFixed(1)}`;
+
+/** One cup tie: a single game, on the higher seed's court and under its era's rules. Whoever wins goes through. */
 function play(L: League, id: string, day: number, round: number, match: number, a: string, b: string, seedOf: Map<string, number>): Omit<Game, "tip" | "end"> {
   const [home, away] = seedOf.get(a)! < seedOf.get(b)! ? [a, b] : [b, a];
   const era = L.teamById.get(home)!.homeEra;
@@ -135,22 +161,26 @@ function fieldFor(L: League, day: number): string[] {
   // the shared cup never contains a guest: `L` may be a league with this browser's own roster added (withGuest)
   const pool = L.teams.filter((t) => !t.guest);
   const r = rng(hashSeed("field", L.def.version, day));
-  // a little noise on the rating, so the same teams do not always land on the same seed lines
+  // seeded by strength (lib/power.ts), with a little noise so the same teams do not always land on the same seed lines
   const order = (ids: string[], noise: number) =>
-    ids.map((id) => ({ id, v: teamRating(L, id) + (r() - 0.5) * noise })).sort((a, b) => b.v - a.v || (a.id < b.id ? -1 : 1)).map((x) => x.id);
+    ids.map((id) => ({ id, v: teamPower(L, id) + (r() - 0.5) * noise })).sort((a, b) => b.v - a.v || (a.id < b.id ? -1 : 1)).map((x) => x.id);
   if (theme.kind) {
     const all = pool.filter((t) => t.kind === theme.kind).map((t) => t.id).sort();
     // heavy noise picks the field (any strong team can miss a day); light noise then seeds it
-    return order(order(all, 8).slice(0, SLOTS), 1.5);
+    return order(order(all, 6.5).slice(0, SLOTS), 1.2);
   }
   const field = new Set<string>();
   const week = Array.from({ length: 6 }, (_, i) => day - 6 + i).filter((d) => d >= 0).map((d) => cup(L, d));
   for (const T of week) field.add(T.champion);
-  for (const t of pool) if (t.kind === "franchise" || t.kind === "themed") field.add(t.id);
+  for (const t of pool) if (t.kind === "franchise") field.add(t.id);
+  // every themed roster, while they fit; once there are more than the bracket holds, a different draw each week
+  const themed = pool.filter((t) => t.kind === "themed").map((t) => t.id).sort();
+  const room = SLOTS - field.size;
+  for (const id of themed.length > room ? order(themed, 6.5).slice(0, room) : themed) field.add(id);
   // then the week's finalists, semifinalists, and so on down, until the bracket is full
   for (let round = ROUNDS - 1; round >= 0 && field.size < SLOTS; round--)
     for (const T of week) for (const g of T.rounds[round]) if (g && field.size < SLOTS) field.add(g.loser);
-  return order([...field].sort(), 1.5);
+  return order([...field].sort(), 1.2);
 }
 
 function build(L: League, day: number, seeds: string[], wildcard?: Tournament["wildcard"]): Tournament {
@@ -182,7 +212,7 @@ function build(L: League, day: number, seeds: string[], wildcard?: Tournament["w
   const slot = DAY_MS / pending.length;
   const games = pending.map((g, k): Game => {
     const tip = Math.round(start + k * slot);
-    return Object.assign(g, { tip, end: Math.round(tip + slot * LIVE_SHARE) });
+    return Object.assign(g, { tip, end: Math.round(tip + Math.min(MAX_LIVE_MS, slot - BREAK_MS)) });
   });
   return { day, theme: themeOf(day), start, slot, seeds, seedOf, rounds, adv, games, champion: adv[ROUNDS - 1][0]!, wildcard };
 }

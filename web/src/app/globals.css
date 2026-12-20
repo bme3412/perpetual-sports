@@ -80,3 +80,20 @@ button:disabled { cursor: not-allowed; opacity: 0.45; }
 @media (prefers-reduced-motion: reduce) {
   .advance, .land, .shot-new, .moment { animation: none; }
 }
+
+/* A player heating up (lib/call.ts hotNow): fire behind his portrait, higher the longer the run. */
+@keyframes flame-flicker {
+  0% { transform: translateY(0) scaleX(1) scaleY(1); opacity: 0.92; }
+  50% { transform: translateY(-4%) scaleX(0.94) scaleY(1.08); opacity: 1; }
+  100% { transform: translateY(-1%) scaleX(1.05) scaleY(0.97); opacity: 0.88; }
+}
+.flame {
+  position: absolute;
+  pointer-events: none;
+  border-radius: 50% 50% 46% 46% / 68% 68% 36% 36%;
+  background: radial-gradient(ellipse at 50% 78%, #fff3b0 0%, #ffd34d 22%, #ff8a1e 48%, #e0341a 66%, rgba(224, 52, 26, 0) 78%);
+  transform-origin: 50% 85%;
+  animation: flame-flicker 0.42s ease-in-out infinite alternate;
+}
+.flame + .flame { animation-duration: 0.31s; animation-delay: -0.15s; opacity: 0.7; }
+@media (prefers-reduced-motion: reduce) { .flame { animation: none; } }

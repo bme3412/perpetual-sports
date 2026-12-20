@@ -73,8 +73,8 @@ function boxLine(s: Stint, lead?: Lead): string {
 }
 const perGame = (s: Stint, lead?: Lead) => (s.ppg == null && !lead ? boxLine(s) : `${boxLine(s, lead)} a game`);
 
-/** The season's honours, biggest first: "MVP and champion", "All-NBA 1st team", "All-Star". */
-function honours(s: Stint): string | null {
+/** The season's honors, biggest first: "MVP and champion", "All-NBA 1st team", "All-Star". */
+function honors(s: Stint): string | null {
   const a: string[] = [];
   if (s.mvp) a.push("MVP");
   if (s.ring) a.push("champion");
@@ -92,7 +92,7 @@ function honours(s: Stint): string | null {
 /** The default line: what the season is known for, then the numbers. */
 function seasonLine(s: Stint, U: Universe): string {
   const led = ledIn(s, U);
-  const h = honours(s);
+  const h = honors(s);
   if (led.length) {
     // the led numbers stand alone: "Led the league with 35.0 points and 3.2 steals a game"
     const what = led.slice(0, 2).map((k) => `${one(s[k] ?? 0)} ${LEAD_UNIT[k]}`).join(" and ");
@@ -101,7 +101,7 @@ function seasonLine(s: Stint, U: Universe): string {
   return h ? `${h}: ${perGame(s)}` : cap(perGame(s));
 }
 
-/** Career honours in a phrase: "5 MVPs, 6 titles", "11 All-Star seasons". */
+/** Career honors in a phrase: "5 MVPs, 6 titles", "11 All-Star seasons". */
 function careerLine(s: Stint): string | null {
   const p = s.player;
   const a: string[] = [];
@@ -138,7 +138,7 @@ export function cardStory(s: Stint, c: Challenge, U: Universe): string {
   }
   if (has("draftRound") || has("draftPick") || has("undrafted")) {
     const d = draftLine(s);
-    const h = honours(s);
+    const h = honors(s);
     return d ? `${d}. ${h ? `${h}: ` : ""}${h ? perGame(s) : cap(perGame(s))}` : seasonLine(s, U);
   }
 
@@ -146,7 +146,7 @@ export function cardStory(s: Stint, c: Challenge, U: Universe): string {
   if (flag("rookie")) return `${s.roy ? "Rookie of the Year" : "Rookie season"}${s.age != null ? ` at ${Math.round(s.age)}` : ""}: ${perGame(s)}`;
   if (flag("final")) return `Final season${s.age != null ? `, at ${Math.round(s.age)}` : ""}: ${perGame(s)}`;
   if (has("age") && s.age != null) {
-    const h = honours(s);
+    const h = honors(s);
     return `At ${Math.round(s.age)}: ${h ? `${mid(h)}, ` : ""}${perGame(s)}`;
   }
   if (has("height") && p.ht != null) return `${heightLabel(p.ht)}. ${seasonLine(s, U)}`;

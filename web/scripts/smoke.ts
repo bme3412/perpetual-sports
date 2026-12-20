@@ -9,7 +9,7 @@
 //      box scores (points and plus-minus add up), recaps and game stories (no broken text), team scouting reports
 //   8. share links
 //   9. the Ladder: settling is deterministic and idempotent, rungs stay in range, the allowance holds, climb report
-import { readFileSync } from "node:fs";
+import { existsSync, readFileSync } from "node:fs";
 import { hydrate } from "../src/lib/data";
 import { CHALLENGES, challengeById, compose } from "../src/lib/challenges";
 import { generate, rosterCompliance, explain, type GenerateInput } from "../src/lib/optimizer";
@@ -23,8 +23,9 @@ import {
 } from "../src/lib/ladder";
 import { at, highlightAt, highlights, msAt, reelMs, timeline, watchScale } from "../src/lib/pace";
 import { COURT_H, COURT_W, choreo, marker, rimOf, sceneAt, toFull } from "../src/lib/choreo";
-import { rotation } from "../src/lib/sim";
+import { lineupsOf } from "../src/lib/sim";
 import { featured, featuredAt } from "../src/lib/feature";
+import { callLines, liveBox } from "../src/lib/call";
 import { buildIndex, search } from "../src/lib/search";
 import { moments } from "../src/lib/moments";
 import { ARC_R, COURT_DEPTH, HOOP, shotSpots } from "../src/lib/shots";
@@ -33,7 +34,6 @@ import { bestOfSeven } from "../src/lib/forecast";
 import { story } from "../src/lib/story";
 import { feature, gameStats, recap } from "../src/lib/recap";
 import { scoutTeam } from "../src/lib/scout";
-import { ladderOrder } from "../src/lib/ladder";
 import { decodeRoster, encodeRoster } from "../src/lib/share";
 import { isRuleSet } from "../src/lib/rules";
 
@@ -176,10 +176,23 @@ console.log(`anchors: BOS starters ${[...starters("franchise-bos")].join(", ")} 
   if (def.dataVersion !== fingerprint(text)) fail("pool.json is stale: run `npx tsx scripts/export-league.ts`");
   const L = makeLeague(def, U);
   if (new Set(def.teams.map((t) => t.id)).size !== def.teams.length) fail("pool: duplicate team ids");
+  if (new Set(def.teams.map((t) => t.short)).size !== def.teams.length) fail("pool: two teams share a short name");
   for (const t of def.teams) {
     if (L.rosters.get(t.id)!.length !== t.roster.length) fail(`pool ${t.id}: roster ids missing from the data`);
     if (t.roster.length < MIN_ROSTER) fail(`pool ${t.id}: only ${t.roster.length} players`);
-    if (!t.short || !t.name || !/^#[0-9a-f]{6}$/i.test(t.c1)) fail(`pool ${t.id}: bad name or colour`);
+    if (!t.short || !t.name || !/^#[0-9a-f]{6}$/i.test(t.c1)) fail(`pool ${t.id}: bad name or color`);
+    if (t.kind === "themed" && !t.about) fail(`pool ${t.id}: a themed team with no line on what it is`);
+  }
+  // artwork: every entry is a team in the pool, and every picture it names is on disk
+  {
+    const artFile = new URL("../public/data/art.json", import.meta.url);
+    if (existsSync(artFile)) {
+      const art = JSON.parse(readFileSync(artFile, "utf8")) as { teams: Record<string, { hero?: string; closing?: string }> };
+      for (const [id, a] of Object.entries(art.teams)) {
+        if (!L.teamById.get(id)?.real) fail(`art.json ${id}: not a real team in the pool`);
+        for (const p of [a.hero, a.closing]) if (p && !existsSync(new URL(`../public${p}`, import.meta.url))) fail(`art.json ${id}: ${p} is missing`);
+      }
+    }
   }
   const kinds: Record<string, number> = {};
   const angles: Record<string, number> = {};
@@ -206,7 +219,8 @@ console.log(`anchors: BOS starters ${[...starters("franchise-bos")].join(", ")} 
     if (losers.size !== n - 1 || losers.has(T.champion)) fail(`${tag}: ${losers.size} eliminated teams, champion ${T.champion}`);
     if (T.games[0].tip !== T.start || T.games[T.games.length - 1].end > T.start + DAY_MS || T.games[T.games.length - 1].round !== ROUNDS - 1) fail(`${tag}: the day does not open with a tip-off and close with the final`);
     T.games.forEach((g, i) => {
-      if (g.homeSeed >= g.awaySeed) fail(`${g.id}: the lower seed hosts`);
+      // a tie is one game on the higher seed's court
+      if (g.homeSeed >= g.awaySeed) fail(`${g.id}: the lower seed is at home`);
       if (i > 0 && (g.tip < T.games[i - 1].end || Math.abs(g.tip - T.games[i - 1].tip - T.slot) > 2)) fail(`${g.id}: tip-offs are not evenly spaced`);
       if (g.end - g.tip < 5 * 60_000 || g.end - g.tip > 15 * 60_000) fail(`${g.id}: live for ${Math.round((g.end - g.tip) / 60_000)} minutes`);
       // nothing about a game is known before its feeders finish, and everything once they have
@@ -224,7 +238,7 @@ console.log(`anchors: BOS starters ${[...starters("franchise-bos")].join(", ")} 
         if (q.home !== ph || q.away !== pa) fail(`${g.id}: play log running score wrong at ${k}`);
         if (k > 0 && q.t < plays[k - 1].t) fail(`${g.id}: plays out of order at ${k}`);
         if (q.kind !== "ft" && q.kind !== "tov") shots++;
-        if (q.seg < 0 || q.seg > 7 || q.slot < 0 || q.slot > 4) fail(`${g.id}: play ${k} has seg ${q.seg}, slot ${q.slot}`);
+        if (q.seg < 0 || q.seg >= g.result.fives[0].length || q.slot < 0 || q.slot > 4) fail(`${g.id}: play ${k} has seg ${q.seg}, slot ${q.slot}`);
       });
       const fga = [...g.result.boxA, ...g.result.boxB].reduce((t, x) => t + x.fga, 0);
       if (ph !== g.homeScore || pa !== g.awayScore || shots !== fga) fail(`${g.id}: play log gives ${ph}-${pa} on ${shots} shots, box score ${g.homeScore}-${g.awayScore} on ${fga}`);
@@ -246,6 +260,19 @@ console.log(`anchors: BOS starters ${[...starters("franchise-bos")].join(", ")} 
       // stories and pacing are checked on a sample: later rounds, and every eighth game of the first round
       if (g.round === 0 && g.match % 8) return;
       const tl = timeline(L, g);
+      // the live box score at the final whistle is the final score, and part-way it is the score at that play
+      const full = liveBox(L, g, plays.length), half = liveBox(L, g, plays.length >> 1);
+      if (full.home.pts !== g.homeScore || full.away.pts !== g.awayScore) fail(`${g.id}: live box score ends ${full.away.pts}-${full.home.pts}, not the final`);
+      const mid = plays[(plays.length >> 1) - 1];
+      if (half.home.pts !== mid.home || half.away.pts !== mid.away) fail(`${g.id}: live box score is off the score at the half-way play`);
+      if (full.home.lines.filter((l) => l.on).length !== 5 || half.away.lines.filter((l) => l.on).length !== 5) fail(`${g.id}: live box score does not have five on the floor`);
+      // the running call: newest first, never more than asked for, and no broken text in it
+      for (const every of [true, false]) {
+        const call = callLines(L, g, tl, plays.length, every, 7);
+        if (!call.length || call.length > 7 || call.some((l, i) => i > 0 && l.k >= call[i - 1].k)) fail(`${g.id}: the call is empty, too long or out of order`);
+        if (broken(call.map((l) => `${l.text} ${l.state} ${l.say}`).join(" "))) fail(`${g.id}: broken text in the call`);
+      }
+      if (callLines(L, g, tl, 0, true).length) fail(`${g.id}: the call has lines before the first play`);
       if (tl.total < 39_000 || tl.total > 151_000) fail(`${g.id}: playback lasts ${Math.round(tl.total / 1000)}s`);
       tl.points.forEach(([m, sec], k) => {
         if (k > 0 && (m < tl.points[k - 1][0] || sec < tl.points[k - 1][1])) fail(`${g.id}: pacing goes backwards at ${k}`);
@@ -279,7 +306,7 @@ console.log(`anchors: BOS starters ${[...starters("franchise-bos")].join(", ")} 
       });
       // the court (lib/choreo.ts): ten players and a ball, always on the floor, the same every time; when a
       // shot lands its shooter is on its spot and the ball is at the rim he shoots at
-      const fives: [Stint[][], Stint[][]] = [rotation(L.rosters.get(g.home)!), rotation(L.rosters.get(g.away)!)];
+      const fives = lineupsOf(g.result, L.rosters.get(g.home)!, L.rosters.get(g.away)!);
       const ch = choreo(g, fives);
       for (const scale of [watchScale(tl), watchScale(tl) / 4]) {
         for (let i = 0; i <= 60; i++) {
@@ -394,7 +421,7 @@ console.log(`anchors: BOS starters ${[...starters("franchise-bos")].join(", ")} 
   if (winProb(10, 0, 0) !== 1 || winProb(-1, 0, 5) !== 0 || winProb(0, 0, 5) !== 0.5) fail("win probability: a finished game is not settled");
   for (let m = -30; m < 30; m++) if (winProb(m + 1, 600, 2) <= winProb(m, 600, 2) && winProb(m, 600, 2) < 1) fail(`win probability: not rising with the margin at ${m}`);
   if (!(winProb(0, 2880, 15) > 0.85 && winProb(0, 2880, -15) < 0.15)) fail("win probability: the forecast margin does not move the tip-off estimate");
-  // from tip-off the live number must be the forecast: a 6-point favourite with a 12-point spread is phi(0.5)
+  // from tip-off the live number must be the forecast: a 6-point favorite with a 12-point spread is phi(0.5)
   if (Math.abs(winProb(0, 2880, 6, 12) - 0.6915) > 1e-3) fail(`win probability: tip-off does not reproduce the forecast (${winProb(0, 2880, 6, 12)})`);
   if (Math.abs(bestOfSeven(0.5) - 0.5) > 1e-9 || !(bestOfSeven(0.6) > 0.7 && bestOfSeven(0.6) < 0.72)) fail("forecast: best-of-seven arithmetic");
   console.log(`stories: ${Object.entries(kinds).map(([k, v]) => `${k} ${v}`).join(" · ")}`);
@@ -402,8 +429,21 @@ console.log(`anchors: BOS starters ${[...starters("franchise-bos")].join(", ")} 
 
   // team scouting reports: every ladder team, ranks in range, the rotation fills 240 minutes, no broken text
   const order = ladderOrder(L);
+  // every pool team has a measured strength, and the rungs are in that order
+  if (def.teams.some((t) => !Number.isFinite(t.power) || !t.sim || !(t.sim.win >= 0 && t.sim.win <= 1) || !Number.isFinite(t.sim.off) || !Number.isFinite(t.sim.def))) fail("pool: a team has no measured strength; rerun scripts/export-league.ts");
+  if (order.some((t, i) => i > 0 && t.power! > order[i - 1].power!)) fail("ladder: the rungs are not in order of strength");
+  // strength reads against an average real team: the real teams' numbers sit level with their real net ratings
+  const realTeams = def.teams.filter((t) => t.kind === "season" && t.real);
+  if (Math.abs(realTeams.reduce((s, t) => s + (t.power! - t.real!.net), 0) / realTeams.length) > 0.15) fail("pool: strength is not set level with the real teams' net ratings");
   for (const t of order) {
     const sc = scoutTeam(L, order, t.id);
+    // the report as a page (components/scoutsheet.tsx): complete, and no broken text in any line of it
+    const sh = sc.sheet;
+    const lines = [sh.subtitle, sh.headline, ...sh.lead, ...sh.sections.flatMap((s) => [s.title, s.body]), ...sh.glance.flatMap((g) => [g.title, g.sub]), sh.takeaways.strength, sh.takeaways.question, sh.takeaways.risk, sh.love.note, sh.series, sh.verdict ?? sc.verdict];
+    if (sh.glance.length !== 3 || sh.sections.length < 3 || sh.love.five.length !== 5 || sh.look.names.length !== 5 || sh.look.to.some((i) => i === sh.look.from)) fail(`scout ${t.id}: the sheet is incomplete`);
+    if (lines.some((x) => !x || broken(x) || /undefined|NaN|null| {2}/.test(x))) fail(`scout ${t.id}: broken text on the sheet: ${lines.find((x) => !x || broken(x) || /undefined|NaN|null| {2}/.test(x))}`);
+    // a real team is written up from its season: its record leads
+    if (t.real && !sh.lead[0].includes(`${t.real.w}–${t.real.l}`)) fail(`scout ${t.id}: a real team's report does not open on its record`);
     if (sc.dims.some((d) => d.rank < 1 || d.rank > order.length)) fail(`scout ${t.id}: a rank out of range`);
     const mins = sc.rotation.reduce((a, r) => a + r.min, 0);
     if (mins !== 240) fail(`scout ${t.id}: the rotation plays ${mins} minutes`);
@@ -437,7 +477,10 @@ console.log(`anchors: BOS starters ${[...starters("franchise-bos")].join(", ")} 
   const shareOf = (ids: string[], name: string) =>
     encodeRoster({ v: 1, c: null, o: "greatness", n: 12, ids, name, r: { candidate: [], roster: [{ kind: "uniquePlayer" }], prefer: [] } });
   const allTime = shareOf(generate({ rules: { candidate: [], roster: [{ kind: "uniquePlayer" }], prefer: [] }, objective: "greatness", size: 12 }, U).roster.map((s) => s.id), "All-Time Twelve");
-  const middling = shareOf(order[N >> 1].roster, "Middling");
+  // the middle rung's roster as a Lab team. A Lab roster has no anchor (lib/anchor.ts), so the rung is taken from the
+  // nearest team that has none either: a real team's own players, without its anchor, are not as good as its rung.
+  const midAt = [...order.keys()].filter((i) => order[i].edge == null).sort((a, b) => Math.abs(a - (N >> 1)) - Math.abs(b - (N >> 1)))[0];
+  const middling = shareOf(order[midAt].roster, "Middling");
   // the strongest twelve the Lab can build is the one picked for overall rating: the engine plays on ratings, not on
   // greatness, and the greatness twelve is only about level with the tenth rung
   const strongest = shareOf(generate({ rules: { candidate: [], roster: [{ kind: "uniquePlayer" }], prefer: [] }, objective: "overall", size: 12 }, U).roster.map((s) => s.id), "Strongest Twelve");
@@ -539,10 +582,12 @@ console.log(`anchors: BOS starters ${[...starters("franchise-bos")].join(", ")} 
   report("strongest twelve, + calls", best);
   if (best.s.best > 10) fail(`ladder: the best possible roster only reached rank ${best.s.best} in 20 days`);
   // on scheduled games alone a pool team's own roster should come to rest near that team's rung
-  const mid = run(middling, "Middling", 20, 3_600_000, false);
+  // (the middle of the ladder is crowded: a hundred rungs is under two points, and one result can move a team that
+  // far, so where it rests is read over a long stretch, not a few days)
+  const mid = run(middling, "Middling", 80, 3_600_000, false);
   report("middling, scheduled", mid);
-  const rest = mid.byDay.slice(-10).reduce((t, v) => t + v, 0) / 10;
-  if (Math.abs(rest - (N >> 1)) > N * 0.3) fail(`ladder: a middling roster rests around rank ${Math.round(rest)} of ${N + 1}`);
+  const rest = mid.byDay.slice(-60).reduce((t, v) => t + v, 0) / 60;
+  if (Math.abs(rest - midAt) > N * 0.3) fail(`ladder: a middling roster rests around rank ${Math.round(rest)} of ${N + 1}`);
   // always calling out the furthest team on offer is a gamble, and a middling roster should not profit from it
   const gambler = run(middling, "Middling", 20, 3_600_000, true);
   report("middling, + calls (reach)", gambler);

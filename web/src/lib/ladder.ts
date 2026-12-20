@@ -1,4 +1,4 @@
-// The Ladder: this browser's own team, climbing the pool. The pool teams in rating order are the rungs;
+// The Ladder: this browser's own team, climbing the pool. The pool teams in order of strength are the rungs;
 // the viewer's team holds one position among them and everyone below it shifts down one. There is no
 // server, so the team, its rung and its history live in localStorage (lib/useLadder.ts) and nobody else
 // sees them.
@@ -16,7 +16,7 @@
 // the top slowly. Everything here is a pure function of (league, state, clock): settling twice, or in two
 // tabs, gives the same state.
 
-import { DAY_MS, GUEST_ID, dayStart, exhibition, withGuest, type Game, type League } from "./league";
+import { DAY_MS, GUEST_ID, dayStart, exhibition, powerOf, withGuest, type Game, type League } from "./league";
 import type { LeagueDef, LeagueTeam } from "./leagueDef";
 import { rosterFromShare } from "./resolveSlots";
 import { hashSeed, rng, type BoxLine } from "./sim";
@@ -150,9 +150,9 @@ export const isLadderState = (v: unknown): v is LadderState | null => {
 };
 
 // ---------------------------------------------------------------- rungs
-/** The pool as rungs, best first. */
+/** The pool as rungs, best first: by strength as the simulation plays it out on neutral terms (lib/power.ts). */
 export const ladderOrder = (L: League): LeagueTeam[] =>
-  L.teams.filter((t) => !t.guest).sort((a, b) => b.rating - a.rating || (a.id < b.id ? -1 : 1));
+  L.teams.filter((t) => !t.guest).sort((a, b) => powerOf(L, b) - powerOf(L, a) || (a.id < b.id ? -1 : 1));
 /** The rank of the pool team at index `i` when the viewer's team is at `pos` (no team: pass Infinity). */
 export const rankOfIndex = (i: number, pos: number) => (i < pos ? i + 1 : i + 2);
 export const rankOf = (s: LadderState) => s.pos + 1;

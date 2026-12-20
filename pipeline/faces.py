@@ -55,6 +55,10 @@ UNIVERSE = ROOT / "web" / "public" / "data" / "universe.json"
 OVERRIDES = ROOT / "data" / "reference" / "faces_overrides.csv"
 OUT_DIR = ROOT / "web" / "public" / "faces"
 OUT_JSON = ROOT / "web" / "public" / "data" / "faces.json"
+# Portraits cut from photos that are not free (--headshots) go apart from the free ones, and both paths are in
+# .gitignore: they can be used locally but never published with the repository.
+OUT_X_DIR = ROOT / "web" / "public" / "faces-x"
+OUT_X_JSON = ROOT / "web" / "public" / "data" / "faces-x.json"
 
 # Wikimedia asks automated clients to identify themselves; set FACES_UA to add a contact address.
 UA = os.environ.get("FACES_UA", "PerpetualSportsFaces/1.0 (portrait pipeline script)")
@@ -121,6 +125,7 @@ def lookup() -> dict[str, str]:
 def strip(s: str, cap: int = 90) -> str:
     s = html.unescape(re.sub(r"<[^>]+>", " ", s or ""))
     s = re.sub(r"\s+", " ", s).strip()
+    s = re.sub(r"^(.+?) \1$", r"\1", s)  # Commons sometimes gives the same name twice
     return s if len(s) <= cap else s[: cap - 1].rstrip() + "…"
 
 
@@ -229,7 +234,8 @@ def headshots(want: list[str]) -> dict[str, str]:
     """NBA.com's own headshot for each wanted player, saved as src/<pid>~h.jpg; returns pid -> NBA.com player id
     for those that have one. These photos are NOT free: they belong to the NBA and its photographers. They are
     only fetched with --headshots, only for players with no usable free photo, only ever shown as the abstract
-    cut, and are marked "x": 1 in faces.json so the credits page does not claim them as free."""
+    cut, and are marked "x": 1. They are written apart, to web/public/faces-x/ and data/faces-x.json, which git
+    ignores, so they stay on this machine and are never published with the repository."""
     f = WORK / "nbaids.csv"
     if not f.exists():
         q = "SELECT ?bbref ?nba WHERE { ?p wdt:P2685 ?bbref; wdt:P3647 ?nba }"
@@ -534,7 +540,9 @@ def main() -> None:
             official += 1
         if face:
             m = meta[key]
-            portrait(SRC / f"{key}.jpg", face, bool(reason)).save(OUT_DIR / f"{pid}.webp", quality=78, method=6)
+            unfree = key.endswith(("~h", "~b"))
+            (OUT_X_DIR if unfree else OUT_DIR).mkdir(parents=True, exist_ok=True)
+            portrait(SRC / f"{key}.jpg", face, bool(reason)).save((OUT_X_DIR if unfree else OUT_DIR) / f"{pid}.webp", quality=78, method=6)
             keep[pid] = {"a": m["artist"], "l": m["licence"] or "Public domain", "u": m["page"]}
             used[pid] = key
             n = len(det.get(key, {}).get("faces", []))
@@ -549,14 +557,20 @@ def main() -> None:
         key = re.sub(r"\(.*|:.*|from \d.*", "", reason).strip()
         why[key] = why.get(key, 0) + 1
         review.append((pid, "rejected", reason))
-    for old in OUT_DIR.glob("*.webp"):
-        if old.stem not in keep:
-            old.unlink()
-
-    OUT_JSON.write_text(json.dumps({"version": 1, "generated": datetime.date.today().isoformat(), "faces": keep},
-                                   ensure_ascii=False, separators=(",", ":")))
+    free = {pid: c for pid, c in keep.items() if not c.get("x")}
+    unfree = {pid: c for pid, c in keep.items() if c.get("x")}
+    for folder, mine in ((OUT_DIR, free), (OUT_X_DIR, unfree)):
+        for old in folder.glob("*.webp"):
+            if old.stem not in mine:
+                old.unlink()
+    stamp = datetime.date.today().isoformat()
+    OUT_JSON.write_text(json.dumps({"version": 1, "generated": stamp, "faces": free}, ensure_ascii=False, separators=(",", ":")))
+    if unfree:
+        OUT_X_JSON.write_text(json.dumps({"version": 1, "generated": stamp, "faces": unfree}, ensure_ascii=False, separators=(",", ":")))
+    elif OUT_X_JSON.exists():
+        OUT_X_JSON.unlink()
     write_review(review, players, meta, used)
-    size = sum(p.stat().st_size for p in OUT_DIR.glob("*.webp"))
+    size = sum(p.stat().st_size for d in (OUT_DIR, OUT_X_DIR) for p in d.glob("*.webp"))
     print(f"\nportraits: {len(keep)} of {len(players)} players ({len(keep) * 100 // len(players)}%), {size / 1e6:.1f} MB, {abstract} of them abstract, {swapped} from an alternate photo, {official} from NBA.com / Basketball-Reference headshots (not free)")
     for k, v in sorted(why.items(), key=lambda kv: -kv[1]):
         print(f"  rejected {v:5}  {k}")
@@ -580,7 +594,8 @@ body{font:13px/1.35 system-ui;margin:24px;background:#f4f5f6;color:#17150f}h2{ma
             p = players[pid]
             key = used.get(pid, pid)
             src = f'<img class=s loading=lazy src="src/{key}.jpg">' if (SRC / f"{key}.jpg").exists() else ""
-            out = f'<img loading=lazy src="{rel_out}/{pid}.webp">' if verdict != "rejected" else ""
+            folder = os.path.relpath(OUT_X_DIR, WORK) if key.endswith(("~h", "~b")) else rel_out
+            out = f'<img loading=lazy src="{folder}/{pid}.webp">' if verdict != "rejected" else ""
             yr = meta.get(key, {}).get("year")
             h.append(f'<div class=c>{out}{src}<div><b>{html.escape(p["name"])}</b><div class=m>{p.get("first")}–{p.get("last")} · <code>{pid}</code>'
                      f'{" · photo " + str(yr) if yr else ""}</div><div class="m w">{html.escape(note)}</div></div></div>')

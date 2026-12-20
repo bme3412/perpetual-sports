@@ -1,16 +1,16 @@
 "use client";
-// A game as something to watch. The picture is the player in the play, on a large card, beside a small court
-// (components/stage.tsx), with the score as a bug above and the score-margin line underneath. Which plays get the
-// card is lib/feature.ts; the rest pass on the court and in one line of caption. The clock slows when the game is
+// A game as something to watch. The picture is the court, with the players on it as faces, beside the running
+// call of the game (components/stage.tsx), with the score as a bug above. A replay has the score-margin line
+// underneath as its transport; a live game does not. The clock slows when the game is
 // close and late and stops a beat on its moments (lib/pace.ts, lib/moments.ts), and the viewer can pick a side
 // before it starts. A replay is a cut of a minute or two by default, or every play at the pace of a live game;
 // the margin line is its transport (drag it to seek). Win probability is kept to the game's own page.
 import Link from "next/link";
 import { useEffect, useMemo, useRef, useState } from "react";
-import { ROUND_GAME, dayAt, findGame, gameSeconds, nickname, statusOf, type Game, type League, type Tournament } from "@/lib/league";
+import { ROUND_GAME, dayAt, findGame, gameSeconds, nickname, powerOf, powerText, statusOf, type Game, type League, type Tournament } from "@/lib/league";
 import { at, liveMs, momentAt, msAt, timeline, watchScale } from "@/lib/pace";
 import { OT_SECONDS, REGULATION_SECONDS, type GameEvent } from "@/lib/sim";
-import { STORY_LABEL, clockText, periodShort, playLine, story } from "@/lib/story";
+import { STORY_LABEL, clockText, periodShort, story } from "@/lib/story";
 import { usePersistent } from "@/lib/store";
 import { seasonLabel } from "@/lib/types";
 import { winProb } from "@/lib/winprob";
@@ -19,6 +19,7 @@ import { GameFeature } from "@/components/gameStory";
 import { BoxScore, Countdown, SimLabel, TeamTag, eraName, tipText } from "@/components/league";
 import { CourtFloor, kits } from "@/components/floor";
 import { Showcase } from "@/components/stage";
+import { LiveBoxBar } from "@/components/livebox";
 import { landed } from "@/lib/choreo";
 import { featured, featuredAt } from "@/lib/feature";
 
@@ -189,7 +190,7 @@ function Scoreboard({ L, g, home, away, center, picked, ladder = false }: {
 }) {
   const tag = (id: string, seed: number) => {
     const t = L.teamById.get(id)!;
-    if (ladder) return t.guest ? "Your team" : `Rating ${t.rating.toFixed(1)}`;
+    if (ladder) return t.guest ? "Your team" : `Strength ${powerText(powerOf(L, t))}`;
     return t.guest ? t.name : seed ? `Seed ${seed}` : "Reigning champions";
   };
   const side = (id: string, seed: number, score: number | null, right: boolean) => (
@@ -217,7 +218,7 @@ function Scoreboard({ L, g, home, away, center, picked, ladder = false }: {
 function ForecastLine({ L, g }: { L: League; g: Game }) {
   const f = useMemo(() => forecast(L, g.home, g.away), [L, g.home, g.away]);
   const pc = (p: number) => `${Math.round(p * 100)}%`;
-  // everything is stated for the side favoured on neutral terms
+  // everything is stated for the side favored on neutral terms
   const homeFav = f.neutral.p >= 0.5;
   const fav = homeFav ? g.home : g.away;
   const of = (p: number) => (homeFav ? p : 1 - p);
@@ -227,8 +228,7 @@ function ForecastLine({ L, g }: { L: League; g: Game }) {
       <span className="label mr-2 text-[0.68rem] text-muted">Forecast</span>
       <span className="font-semibold">{nickname(L, fav)} {pc(of(f.scheduled.p))}</span> in this game, on the {nickname(L, g.home)}&apos; court{crossEra ? " and under their era\u2019s rules" : ""}.
       {" "}On neutral terms {pc(of(f.neutral.p))}
-      {crossEra && <> ({f.byRules.map((r) => `${pc(of(r.p))} under ${eraName(r.era).toLowerCase()} rules`).join(", ")})</>}
-      ; {pc(homeFav ? f.series : 1 - f.series)} over a best-of-seven.
+      {crossEra && <> ({f.byRules.map((r) => `${pc(of(r.p))} under ${eraName(r.era).toLowerCase()} rules`).join(", ")})</>}.
       <span className="mt-1 block text-[0.8rem] italic text-muted">
         The same pairing simulated {crossEra ? "1,600" : "800"} times. {crossEra
           ? "Within one era the model\u2019s standings track the real ones; across eras there is no record to check, so this is an estimate."
@@ -287,46 +287,24 @@ function Matchup({ L, g, picked, onPick, verb }: { L: League; g: Game; picked?: 
   return <div className="flex gap-6">{five(g.away, false)}{five(g.home, true)}</div>;
 }
 
-/** The play that just landed, as one line. It is left blank while that play is the one on the card (`onCard`). */
-function Caption({ L, g, t, hold, onCard }: { L: League; g: Game; t: number; hold: number | null; onCard: number }) {
-  const plays = g.result.plays;
-  let n = 0;
-  while (n < plays.length && plays[n].t <= t) n++;
-  const up = hold != null ? plays[hold] : null;
-  const e = n > 0 && n - 1 !== onCard ? plays[n - 1] : null;
-  const line = e ? playLine(L, g, e, n > 1 ? plays[n - 2].home - plays[n - 2].away : 0) : null;
-  return (
-    <p className="mt-2 flex min-h-[1.8rem] items-baseline gap-3 text-[1rem] leading-snug text-ink-2 md:text-[1.1rem]" aria-live="off">
-      {up || (n > 0 && !e) ? null : line ? (
-        <span>
-          {line.text} <span className={line.key ? "font-semibold text-accent" : "text-ink-2"}>{line.state}</span>
-          {line.key === "lead" && <span className="label ml-2 text-[0.68rem] text-accent">Lead change</span>}
-        </span>
-      ) : (
-        <span className="italic text-muted">Tip-off.</span>
-      )}
-    </p>
-  );
-}
-
 /** The score as a broadcast bug on the court's top edge: away on the left, home on the right, the clock between. */
 export function ScoreBug({ L, g, home, away, center, picked }: { L: League; g: Game; home: number | null; away: number | null; center: React.ReactNode; picked?: string | null }) {
-  const kit = kits(L, g); // the swatch is the colour the side wears on the court
+  const kit = kits(L, g); // the swatch is the color the side wears on the court
   const side = (id: string, score: number | null, right: boolean) => {
     const t = L.teamById.get(id)!;
     return (
-      <div className={`flex items-center gap-2 px-2.5 py-1.5 ${right ? "flex-row-reverse" : ""}`}>
+      <div className={`flex min-w-0 items-center gap-2 px-2.5 py-1.5 ${right ? "flex-row-reverse" : ""}`}>
         <span className="inline-block h-3.5 w-3.5 shrink-0 rounded-full border-2 border-ink" style={{ background: kit[right ? 0 : 1] }} aria-hidden="true" />
-        <span className="display max-w-[7.5rem] truncate text-[0.95rem] leading-none sm:max-w-[12rem] sm:text-[1.15rem]">{t.kind === "college" ? nickname(L, id).replace(/ alumni$/, "") : nickname(L, id)}</span>
+        <span className="display max-w-[7.5rem] min-w-0 truncate text-[0.95rem] leading-none sm:max-w-[12rem] sm:text-[1.15rem]">{t.kind === "college" ? nickname(L, id).replace(/ alumni$/, "") : nickname(L, id)}</span>
         {picked === id && <span className="h-1.5 w-1.5 shrink-0 rounded-full bg-accent" title="Your pick" aria-label="Your pick" />}
         {score != null && <span className="num text-[1.25rem] font-semibold leading-none sm:text-[1.6rem]">{score}</span>}
       </div>
     );
   };
   return (
-    <div className="-mb-px flex items-stretch whitespace-nowrap border border-ink bg-sheet/95 @3xl:mb-0 @3xl:border-t-0 @3xl:shadow-[0_3px_0_rgba(23,21,15,0.12)]">
+    <div className="-mb-px flex max-w-full items-stretch whitespace-nowrap border border-ink bg-sheet/95 @3xl:mb-0 @3xl:border-t-0 @3xl:shadow-[0_3px_0_rgba(23,21,15,0.12)]">
       {side(g.away, away, false)}
-      <div className="flex min-w-[4.6rem] flex-col items-center justify-center border-x border-ink px-2 text-center">{center}</div>
+      <div className="flex min-w-[4.6rem] shrink-0 flex-col items-center justify-center border-x border-ink px-2 text-center">{center}</div>
       {side(g.home, home, true)}
     </div>
   );
@@ -530,13 +508,14 @@ export function GameStage({ L, T, g, now, full = false, bare = false, onOpen, ex
 
       {inMotion && (
         <div className="mx-auto max-w-[72rem]">
-          <Showcase L={L} g={g} k={cardPlay} pending={pos.hold != null} moment={momentAt(tl, playbackMs)}
+          <Showcase L={L} g={g} k={cardPlay} pending={pos.hold != null} moment={momentAt(tl, playbackMs)} every={live || every}
             clock={{ tl, ms: playbackMs, speed, paused: playing && paused }}
             bug={<ScoreBug L={L} g={g} home={home} away={away} picked={picked} center={bugCenter} />} />
-          <Caption L={L} g={g} t={t} hold={pos.hold} onCard={cardPlay} />
-          <div className="mt-1">
-            <FlowChart L={L} g={g} t={t} strip ticks={ticks} seek={playing ? (sec) => playFrom(msAt(tl, sec)) : undefined} onToggle={playing ? () => setPaused((v) => !v) : undefined} />
-          </div>
+          {playing && (
+            <div className="mt-2">
+              <FlowChart L={L} g={g} t={t} strip ticks={ticks} seek={(sec) => playFrom(msAt(tl, sec))} onToggle={() => setPaused((v) => !v)} />
+            </div>
+          )}
           {!(bare && live) && (
             <div className="mt-3 flex flex-wrap items-center gap-2">
               {playing && (
@@ -550,6 +529,8 @@ export function GameStage({ L, T, g, now, full = false, bare = false, onOpen, ex
               {!full && !bare && <Link href={page} className="label ml-auto border border-ink px-3 py-2 text-[0.72rem] hover:bg-wood">Open the game →</Link>}
             </div>
           )}
+          {/* the box score so far, under any game in motion; Home puts its own under the live game */}
+          {!bare && <LiveBoxBar L={L} g={g} plays={n} />}
           {full && (
             <details className="group mt-4 border-t border-rule pt-2">
               <summary className="label cursor-pointer list-none text-[0.72rem] text-muted hover:text-accent">Win probability <span className="inline-block transition-transform group-open:rotate-90">›</span></summary>

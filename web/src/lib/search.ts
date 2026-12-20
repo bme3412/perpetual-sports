@@ -49,7 +49,7 @@ export function buildIndex(teams: LeagueTeam[], rosterOf: (id: string) => string
   });
 }
 
-/** One letter added, dropped, changed or swapped with its neighbour. */
+/** One letter added, dropped, changed or swapped with its neighbor. */
 function oneSlip(a: string, b: string): boolean {
   if (Math.abs(a.length - b.length) > 1 || a[0] !== b[0]) return false;
   let i = 0;

@@ -7,16 +7,18 @@
 // pausing, a live game joined halfway and a highlights reel that cuts between plays all need no special case.
 //
 // Each play gets the stretch of playback between the play before it and its own landing:
-//   transition  everyone runs to the end the offence attacks (skipped after an offensive rebound)
-//   set         the offence stands in its formation, each defender between his man and the rim
+//   transition  everyone runs to the end the offense attacks (skipped after an offensive rebound)
+//   set         the offense stands in its formation, each defender between his man and the rim
 //   action      the pass, the shooter stepping to his spot, the shot; the rebounder closes on the rim
+// A period's first play gets only the stretch from the start of that period: once the last play of a quarter has
+// landed nobody moves until the next quarter begins, so the players stop when the clock does.
 // The action is timed in real milliseconds, so it looks the same whether the game is live, replayed or
 // replayed fast; a play with too little time for that is one glide from where everyone was to where they end.
 
 import type { Game } from "./league";
-import type { Timeline } from "./pace";
+import { msAt, type Timeline } from "./pace";
 import { HOOP, shotSpots } from "./shots";
-import { hashSeed, rng } from "./sim";
+import { OT_SECONDS, REGULATION_SECONDS, hashSeed, rng } from "./sim";
 import type { Stint } from "./types";
 
 /** Court units: 94 ft by 50 ft, ten to the foot. The away team attacks the left basket and the home team the right,
@@ -25,12 +27,12 @@ export const COURT_W = 940;
 export const COURT_H = 500;
 export interface Pt { x: number; y: number }
 
-/** Where the five stand on offence, PG to C, in half-court units (lib/shots.ts: 500 wide, basket at the top). */
+/** Where the five stand on offense, PG to C, in half-court units (lib/shots.ts: 500 wide, basket at the top). */
 const FORMATION: [number, number][] = [[250, 348], [84, 262], [416, 262], [362, 104], [138, 104]];
-/** Free throws: the shooter's four team-mates, then the five defenders, in the order they are placed. */
+/** Free throws: the shooter's four teammates, then the five defenders, in the order they are placed. */
 const FT_LINE: [number, number] = [250, 196];
-const FT_OFFENCE: [number, number][] = [[352, 128], [148, 128], [392, 344], [108, 344]];
-const FT_DEFENCE: [number, number][] = [[148, 84], [352, 84], [148, 172], [300, 312], [200, 312]];
+const FT_OFFENSE: [number, number][] = [[352, 128], [148, 128], [392, 344], [108, 344]];
+const FT_DEFENSE: [number, number][] = [[148, 84], [352, 84], [148, 172], [300, 312], [200, 312]];
 /** How far out from the rim a defender stands, as a share of his man's distance; closer on a shot. */
 const GUARD = 0.74;
 const CONTEST = 0.87;
@@ -39,7 +41,7 @@ const ACTION_MS = 2400;
 const TRANSITION_MS = 1800;
 const RESET_MS = 700;
 const GLIDE_UNDER_MS = 900;
-/** How late each slot leaves on the break, as a share of the stagger: guards first, the centre last. */
+/** How late each slot leaves on the break, as a share of the stagger: guards first, the center last. */
 const STAGGER = [0, 0.25, 0.3, 0.7, 1];
 
 const clamp01 = (v: number) => Math.max(0, Math.min(1, v));
@@ -58,10 +60,14 @@ type Kind = "shot" | "ft" | "tov";
 interface Beat {
   side: 0 | 1;
   seg: number;
+  /** the game second the play lands at */
+  t: number;
   kind: Kind;
   /** markers: who ends the play, who has the ball before it, who rebounds it, who takes it away */
   by: number;
   handler: number;
+  /** who brings the ball up: the five's point man, or whoever already has it after an offensive rebound */
+  carry: number;
   reb: number;
   steal: number;
   made: boolean;
@@ -73,6 +79,19 @@ interface Beat {
 export interface Choreo { beats: Beat[]; tip: Pt[] }
 
 const cache = new WeakMap<Game, Choreo>();
+
+/**
+ * The slot of the man who brings the ball up for a five: its best playmaker among the guards, or among the wings
+ * when it has no guard, and only among the big men when it has nothing else. A center does not dribble it up.
+ */
+function pointMan(five: Stint[]): number {
+  const pla = (s: Stint) => s.A.pla ?? 50;
+  for (const group of [["PG", "SG"], ["SF"], ["PF", "C"]]) {
+    const at = five.map((s, i) => ({ s, i })).filter(({ s }) => (s.pos ? group.includes(s.pos) : group[0] === "SF")).sort((a, b) => pla(b.s) - pla(a.s))[0];
+    if (at) return at.i;
+  }
+  return 0;
+}
 
 /** `lineups`: rotation() of the home and the away roster, as components/floor.tsx already has them. */
 export function choreo(g: Game, lineups: [Stint[][], Stint[][]]): Choreo {
@@ -99,8 +118,8 @@ export function choreo(g: Game, lineups: [Stint[][], Stint[][]]): Choreo {
     if (kind === "ft") {
       // everyone walks to the lane: the shooter on the line, the bigs nearest the rim
       set[by] = toFull(off, FT_LINE[0], FT_LINE[1]);
-      [4, 3, 2, 1, 0].filter((s) => s !== p.slot).forEach((s, i) => { set[marker(off, s)] = toFull(off, FT_OFFENCE[i][0], FT_OFFENCE[i][1]); });
-      [4, 3, 2, 1, 0].forEach((s, i) => { set[marker(def, s)] = toFull(off, FT_DEFENCE[i][0], FT_DEFENCE[i][1]); });
+      [4, 3, 2, 1, 0].filter((s) => s !== p.slot).forEach((s, i) => { set[marker(off, s)] = toFull(off, FT_OFFENSE[i][0], FT_OFFENSE[i][1]); });
+      [4, 3, 2, 1, 0].forEach((s, i) => { set[marker(def, s)] = toFull(off, FT_DEFENSE[i][0], FT_DEFENSE[i][1]); });
     }
     const fin = set.slice();
     const spot = spots[k];
@@ -123,9 +142,11 @@ export function choreo(g: Game, lineups: [Stint[][], Stint[][]]): Choreo {
     }
     const handler = kind === "shot" && p.ast ? marker(off, slotOf(off, p.seg, p.ast, p.slot)) : by;
     const prev = k > 0 ? plays[k - 1] : null;
-    return { side: off, seg: p.seg, kind, by, handler, reb, steal, made: p.pts > 0, sameEnd: !!prev && prev.side === off, set, fin };
+    const sameEnd = !!prev && prev.side === off;
+    const carry = sameEnd ? handler : marker(off, pointMan(lineups[off][p.seg]));
+    return { side: off, seg: p.seg, t: p.t, kind, by, carry, handler, reb, steal, made: p.pts > 0, sameEnd, set, fin };
   });
-  // the tip: both fives around the centre circle, each on the half it defends
+  // the tip: both fives around the center circle, each on the half it defends
   const tip: Pt[] = new Array(10);
   for (let s = 0; s < 5; s++) {
     const across = COURT_H / 2 + [0, -120, 120, 62, -62][s];
@@ -170,6 +191,10 @@ export function landed(tl: Timeline, ms: number): number {
   return lo;
 }
 
+/** Which period game second `t` is in (a play on the horn belongs to the period it ends), and when that period starts. */
+const periodIndex = (t: number) => (t <= REGULATION_SECONDS ? Math.max(0, Math.ceil(t / 720) - 1) : 4 + Math.max(0, Math.ceil((t - REGULATION_SECONDS) / OT_SECONDS) - 1));
+const periodStart = (t: number) => { const p = periodIndex(t); return p < 4 ? p * 720 : REGULATION_SECONDS + (p - 4) * OT_SECONDS; };
+
 const held = (p: Pt, toward: Pt, u: number) => {
   const d = Math.hypot(toward.x - p.x, toward.y - p.y) || 1;
   return { x: p.x + ((toward.x - p.x) / d) * 11, y: p.y + ((toward.y - p.y) / d) * 11, h: 0.05 + 0.1 * Math.abs(Math.sin(u / 150)), show: true };
@@ -190,7 +215,15 @@ export function sceneAt(ch: Choreo, tl: Timeline, ms: number, scale: number): Sc
     return { pos: last.fin, ball: { x: rim.x, y: rim.y, h: 0, show: false }, seg: last.seg, focus: -1, n };
   }
   const b = beats[n], prev = n > 0 ? beats[n - 1] : null;
-  const from = n > 0 ? tl.playMs[n - 1] : 0;
+  // The first play of a period does not start until the period does. Between the last play of the one before
+  // and the horn, and for as long as the clock then stands at 0:00, nobody moves: the game stops with the clock.
+  const fresh = !!prev && periodIndex(prev.t) < periodIndex(b.t);
+  const landedAt = n > 0 ? tl.playMs[n - 1] : 0;
+  const from = fresh ? Math.min(tl.playMs[n], Math.max(landedAt, msAt(tl, periodStart(b.t) + 0.01))) : landedAt;
+  if (prev && fresh && ms < from) {
+    const rim = rimOf(prev.side);
+    return { pos: prev.fin, ball: { x: rim.x, y: rim.y, h: 0, show: false }, seg: prev.seg, focus: -1, n };
+  }
   const D = Math.max(1, (tl.playMs[n] - from) * scale);
   const u = Math.max(0, Math.min(D, (ms - from) * scale));
   const start = prev ? prev.fin : ch.tip;
@@ -214,13 +247,20 @@ export function sceneAt(ch: Choreo, tl: Timeline, ms: number, scale: number): Sc
 
   const rim = rimOf(b.side);
   let ball: Scene["ball"];
-  let focus = b.handler;
+  let focus = b.carry;
   if (u < aS) {
-    // bringing it up: finish the play before, then get the ball to whoever starts this one
+    // bringing it up: finish the play before, then get the ball to the man who carries it, and from him, late, to
+    // whoever starts this play
     const reach = Math.max(1, T * 0.8);
-    const handler = held(pos[b.handler], rim, u);
-    if (u >= reach) ball = handler;
+    const handler = held(pos[b.carry], rim, u);
+    const passAt = Math.max(reach, aS - Math.min(450, aS * 0.3));
+    if (u >= reach) {
+      const handed = b.carry !== b.handler && u >= passAt;
+      ball = handed ? flight(pos[b.carry], held(pos[b.handler], rim, u), ease((u - passAt) / Math.max(1, aS - passAt)), 0.14) : handler;
+      if (handed) focus = b.handler;
+    }
     else if (!prev) ball = flight({ x: COURT_W / 2, y: COURT_H / 2 }, handler, ease(u / reach), 0.5);
+    else if (fresh) ball = flight({ x: COURT_W / 2, y: 6 }, handler, ease(u / reach), 0.14); // a new period: inbounded from the side
     else if (prev.kind === "tov") ball = flight(pos[prev.steal], handler, ease(u / reach), 0.1);
     else {
       const was = rimOf(prev.side);
@@ -245,7 +285,7 @@ export function sceneAt(ch: Choreo, tl: Timeline, ms: number, scale: number): Sc
     else if (passed && a < 0.42) ball = flight(pos[b.handler], pos[b.by], ease((a - 0.12) / 0.3), 0.16);
     else if (a < 0.62) ball = held(pos[b.by], rim, u);
     else ball = flight(pos[b.by], rim, (a - 0.62) / 0.38, 1);
-    if (!passed || a >= 0.3) focus = b.by;
+    focus = !passed || a >= 0.3 ? b.by : b.handler;
   }
   return { pos, ball, seg: b.seg, focus, n };
 }

@@ -25,7 +25,7 @@ export const REVERT = 0.6;
 /**
  * The chance the home team wins, given its margin now, the game seconds left to play, and the forecast for the
  * whole game: its expected margin (`fullEdge`) and the spread of single games around that (`sigma`).
- * The margin is modelled as drifting toward the forecast while being pulled back toward level at rate `revert`
+ * The margin is modeled as drifting toward the forecast while being pulled back toward level at rate `revert`
  * (an Ornstein-Uhlenbeck walk), scaled so that from tip-off it reproduces the forecast exactly.
  */
 export function winProb(homeMargin: number, secondsLeft: number, fullEdge: number, sigma = SIGMA, revert = REVERT): number {

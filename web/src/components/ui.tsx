@@ -4,7 +4,7 @@ import { useLayoutEffect, useRef } from "react";
 import type { AttrKey, Stint, Universe } from "@/lib/types";
 import { ATTR_LABEL, heightLabel, seasonLabel } from "@/lib/types";
 import { useUniverse } from "@/lib/store";
-import { useFaces } from "@/lib/faces";
+import { creditName, useFaces } from "@/lib/faces";
 import { Portrait } from "@/components/Portrait";
 
 export const reducedMotion = () => typeof window !== "undefined" && window.matchMedia("(prefers-reduced-motion: reduce)").matches;
@@ -74,7 +74,7 @@ const PROV_TEXT = {
   observed: "Observed: copied from the source (Basketball-Reference) as recorded.",
   calculated: "Calculated: a fixed formula applied to observed data.",
   estimated: "Estimated: output of the attribute model, with a confidence value.",
-  subjective: "Subjective: a judgement rule (e.g. recommended roles), not a measurement.",
+  subjective: "Subjective: a judgment rule (e.g. recommended roles), not a measurement.",
 } as const;
 
 export function Prov({ kind }: { kind: "observed" | "calculated" | "estimated" | "subjective" }) {
@@ -171,7 +171,7 @@ export function Accolades({ s }: { s: Stint }) {
   );
 }
 
-/** The ink a player-season is printed in: the franchise colour, or sepia for the archive era. */
+/** The ink a player-season is printed in: the franchise color, or sepia for the archive era. */
 const inkOf = (U: Universe, s: Stint) => (eraOf(s.season) === "archive" ? "#6b5537" : franchiseColor(U, s.fr));
 
 export function SeasonHead({ s, U, size = "md" }: { s: Stint; U: Universe; size?: "sm" | "md" | "lg" }) {
@@ -194,7 +194,7 @@ export function SeasonHead({ s, U, size = "md" }: { s: Stint; U: Universe; size?
         </div>
         {px > 0 && credit && (
           <div className="mt-1.5 text-[0.72rem] text-muted">
-            Photo: <a href={credit.u} target="_blank" rel="noreferrer" className="underline decoration-dotted underline-offset-2 hover:text-accent">{credit.a}</a>
+            Photo: <a href={credit.u} target="_blank" rel="noreferrer" className="underline decoration-dotted underline-offset-2 hover:text-accent">{creditName(credit)}</a>
             {" · "}{credit.l} · {credit.x ? "abstracted" : credit.s ? "cropped and reduced to four tones" : "cropped and toned"} · <Link href="/credits" className="underline decoration-dotted underline-offset-2 hover:text-accent">all credits</Link>
           </div>
         )}
