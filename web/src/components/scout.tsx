@@ -1,5 +1,6 @@
 "use client";
 // The scouting report on a team's page (app/league ?t=<id>): the read on the team, then a card for every player.
+import { useState } from "react";
 import type { LeagueTeam } from "@/lib/leagueDef";
 import { COMPARE_KEYS } from "@/lib/matchup";
 import { usePlayerNote } from "@/lib/notes";
@@ -122,6 +123,7 @@ export function PlayerCard({ t, r, cup, compact = false }: { t: LeagueTeam; r: R
   const s = r.s;
   const read = playerRead(s);
   const note = usePlayerNote(s.id);
+  const [open, setOpen] = useState(false);
   const role = r.role === "starter" ? `Starter · ${r.min} min`
     : r.role === "reserve" ? `${r.min} min · in for ${r.covers.map(surname).join(", ") || "the starters"}`
     : "Out of the rotation";
@@ -140,13 +142,15 @@ export function PlayerCard({ t, r, cup, compact = false }: { t: LeagueTeam; r: R
         <div className="mt-1"><Accolades s={s} /></div>
       </div>
       <div className="col-span-2 min-w-0 max-sm:mt-1 sm:col-span-1 sm:col-start-2">
-        <div className="num mt-2 flex flex-wrap gap-x-4 gap-y-0.5 text-[0.85rem]">
+        <div className="num mt-2 flex flex-wrap gap-x-2.5 gap-y-0.5 text-[0.8rem] sm:gap-x-4 sm:text-[0.85rem]">
           <span><b className="font-semibold">{one(s.ppg)}</b> pts</span>
           <span><b className="font-semibold">{one(s.rpg)}</b> reb</span>
           <span><b className="font-semibold">{one(s.apg)}</b> ast</span>
           {s.spg != null && <span>{one(s.spg)} stl</span>}
           {s.bpg != null && <span>{one(s.bpg)} blk</span>}
         </div>
+        {/* on a phone a card opens on a tap: closed, it is the player and his three main numbers */}
+        <div id={`more-${s.id}`} className={open ? "" : "max-sm:hidden"}>
         <div className="num mt-0.5 flex flex-wrap gap-x-4 gap-y-0.5 text-[0.78rem] text-ink-2">
           <span title="True shooting percentage">TS {pc(s.tsp)}%</span>
           {s.fg3p != null && (s.fg3a ?? 0) > 0 && <span>3P {pc(s.fg3p)}% on {one(s.fg3a)}</span>}
@@ -184,6 +188,10 @@ export function PlayerCard({ t, r, cup, compact = false }: { t: LeagueTeam; r: R
           {cup && cup.gp > 0 && <>{fmt.one(cup.pts / cup.gp)} points a game in today&apos;s cup. </>}
           {s.tags.length > 0 && <span className="italic text-muted">{s.tags.join(", ")}.</span>}
         </p>
+        </div>
+        <button type="button" aria-expanded={open} aria-controls={`more-${s.id}`} onClick={() => setOpen(!open)} className="label mt-2.5 flex w-full items-center justify-between border-t border-rule pt-2.5 text-[0.72rem] text-accent sm:hidden">
+          <span>{open ? "Less" : `More on ${surname(s)}`}</span><span aria-hidden className="text-[1rem] leading-none">{open ? "−" : "+"}</span>
+        </button>
       </div>
     </article>
   );
