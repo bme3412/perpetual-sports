@@ -8,7 +8,7 @@
 import { Fragment, useMemo, useState } from "react";
 import { rankOfIndex, type LadderState } from "@/lib/ladder";
 import { powerOf, powerText, type League } from "@/lib/league";
-import type { LeagueTeam, TeamKind } from "@/lib/leagueDef";
+import type { LeagueTeam, SimRecord, TeamKind } from "@/lib/leagueDef";
 import { RULE_SETS } from "@/lib/matchup";
 import { buildIndex, search } from "@/lib/search";
 import { TeamTag, eraName } from "./league";
@@ -26,6 +26,8 @@ type SortKey = "rung" | "win" | "home" | "real";
 /** a row on a phone: the rung, the team, its strength */
 const ROW = "max-sm:grid max-sm:grid-cols-[2.5rem_minmax(0,1fr)_6.6rem] max-sm:items-center";
 interface Row { t: LeagueTeam; rung: number; power: number }
+/** a team's measured games as a record: "1,585–815" (nothing for a pool built before the games were counted) */
+const record = (sim: SimRecord) => (sim.w != null && sim.l != null ? `${sim.w.toLocaleString("en-US")}–${sim.l.toLocaleString("en-US")}` : "");
 
 export function Standings({ base, order, team, scout }: {
   base: League; order: LeagueTeam[]; team: LadderState | null;
@@ -147,7 +149,7 @@ export function Standings({ base, order, team, scout }: {
               </th>
               <th scope="col" className="label py-1.5 text-[0.68rem] font-normal text-muted">Team</th>
               <th scope="col" className="label py-1.5 pl-2 text-[0.68rem] font-normal text-muted sm:pl-4" title="Points better than an average real NBA team, from its simulated games on neutral terms. The rung follows this.">Strength</th>
-              {head("win", "Won", "The share of its measured games it won, against the whole pool")}
+              {head("win", "Won", "Its record in its measured games, against the whole pool, and the share of them it won")}
               {head("home", "Own rules", "What its own era's rules are worth to it, in points, against teams of other eras")}
               {head("real", "Real season", "A real team's record and net rating that season")}
             </tr>
@@ -169,8 +171,15 @@ export function Standings({ base, order, team, scout }: {
                         </span>
                         {hits?.get(r.t.id) && <span className="text-[0.85rem] italic text-ink-2 max-sm:block sm:ml-2">with {hits.get(r.t.id)}</span>}
                         <span className={`ml-2 inline-block text-muted transition-transform max-sm:hidden ${isOpen ? "rotate-90" : ""}`} aria-hidden="true">›</span>
-                        <span className="label mt-1 block truncate text-[0.64rem] text-muted sm:hidden">
-                          {sim ? `Won ${Math.round(sim.win * 100)}%` : ""}{sim?.home != null ? ` · own rules ${powerText(sim.home)}` : ""}{r.t.real ? `${sim ? " · " : ""}${r.t.real.w}–${r.t.real.l}` : ""}
+                        {/* each figure stays whole, and the line breaks between them when a phone has no room for all three */}
+                        <span className="label mt-1 block text-[0.64rem] leading-[1.45] text-muted sm:hidden">
+                          {[
+                            sim && (record(sim) ? `Won ${record(sim)} (${Math.round(sim.win * 100)}%)` : `Won ${Math.round(sim.win * 100)}%`),
+                            sim?.home != null && `own rules ${powerText(sim.home)}`,
+                            r.t.real && `real ${r.t.real.w}–${r.t.real.l}`,
+                          ].filter((v): v is string => !!v).map((v, i, all) => (
+                            <Fragment key={v}><span className="whitespace-nowrap">{v}{i < all.length - 1 ? " ·" : ""}</span>{" "}</Fragment>
+                          ))}
                         </span>
                       </button>
                     </th>
@@ -178,7 +187,9 @@ export function Standings({ base, order, team, scout }: {
                       <span className="num inline-block w-[3.4rem] font-semibold">{powerText(r.power)}</span>
                       {bar(r.power, r.t.c1)}
                     </td>
-                    <td className="num py-2 pl-4 text-right max-sm:hidden">{sim ? `${Math.round(sim.win * 100)}%` : <span className="text-muted">–</span>}</td>
+                    <td className="whitespace-nowrap py-2 pl-4 text-right max-sm:hidden">
+                      {sim ? <>{record(sim) && <span className="num mr-2 text-[0.88rem] text-muted">{record(sim)}</span>}<span className="num inline-block w-[2.6rem]">{Math.round(sim.win * 100)}%</span></> : <span className="text-muted">–</span>}
+                    </td>
                     <td className="whitespace-nowrap py-2 pl-4 text-right max-sm:hidden">
                       {sim?.home != null ? (
                         <>
@@ -213,7 +224,7 @@ export function Standings({ base, order, team, scout }: {
 
       <dl className="mt-5 grid max-w-5xl grid-cols-1 gap-x-10 gap-y-3 text-[0.85rem] leading-snug text-muted md:grid-cols-2">
         <div><dt className="label inline text-[0.68rem] text-ink">Strength </dt><dd className="inline">Points better than an average real NBA team. Each team met 300 others four times, on both courts and under both teams&apos; rules, and every game counted for both sides. The line on the bar is that average team. Good to about ±0.3: in the middle of the ladder, teams within fifteen rungs of each other are level.</dd></div>
-        <div><dt className="label inline text-[0.68rem] text-ink">Won </dt><dd className="inline">The share of those games it won, against the whole pool. The pool is stronger than a real league, so a good real team wins fewer here than it really did.</dd></div>
+        <div><dt className="label inline text-[0.68rem] text-ink">Won </dt><dd className="inline">Its record in those games, against the whole pool, and the share of them it won. The pool is stronger than a real league, so a good real team wins fewer here than it really did.</dd></div>
         <div><dt className="label inline text-[0.68rem] text-ink">Own rules </dt><dd className="inline">What its own era&apos;s rules are worth to it: against the same teams of other eras, its margin under its rules less its margin under theirs. A big number is a team of its time; near nothing, a team that travels.</dd></div>
         <div className="md:col-span-2"><dt className="label inline text-[0.68rem] text-ink">Read with care </dt><dd className="inline">Real teams are held to their real records. Between eras there is no record to check the simulation against, so the order across eras is the model&apos;s estimate.</dd></div>
       </dl>

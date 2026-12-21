@@ -126,7 +126,7 @@ export function measurePower(def: LeagueDef, U: Universe): PowerReport {
   for (const t of teams) {
     const a = acc.get(t.id)!, p = raw.get(t.id)!;
     const sim: SimRecord = {
-      win: three(a.wins / a.n), pf: one(a.pf / a.n), pa: one(a.pa / a.n),
+      w: a.wins, l: a.n - a.wins, win: three(a.wins / a.n), pf: one(a.pf / a.n), pa: one(a.pa / a.n),
       tpr: three(a.fga ? a.tpa / a.fga : 0), ast: three(a.fgm ? a.ast / a.fgm : 0),
       off: one(100 * RULE_SETS.reduce((s, _, e) => s + a.eraPf[e] - eraPpp[e] * a.eraPoss[e], 0) / Math.max(1, a.eraPoss.reduce((s, v) => s + v, 0))),
       def: one(100 * RULE_SETS.reduce((s, _, e) => s + a.eraPa[e] - eraPpp[e] * a.eraPoss[e], 0) / Math.max(1, a.eraPoss.reduce((s, v) => s + v, 0))),
