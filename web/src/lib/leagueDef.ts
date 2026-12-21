@@ -124,6 +124,9 @@ export interface PlayoffSeries {
 
 /** A team's measured games in summary (lib/power.ts). Simulated. */
 export interface SimRecord {
+  /** its record in them (a pool built before they were counted has none) */
+  w?: number;
+  l?: number;
   /** the share of them it won */
   win: number;
   /** points a game, for and against */
